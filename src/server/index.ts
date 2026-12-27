@@ -129,7 +129,7 @@ async function main(): Promise<void> {
   const auth = new AuthManager(store);
   const api = new ColabApiClient(store, auth);
   const cache = new DashboardCache();
-  const bootVersion = resolveBootVersion('1.3.8');
+  const bootVersion = resolveBootVersion('1.3.9');
   const colabRunScriptPath = path.join(__dirname, 'colab-run.mjs');
   const keepAlive = new KeepAliveManager(store, api, {
     ensureDaemonFn: async () => {
@@ -213,7 +213,7 @@ async function main(): Promise<void> {
   const server = new McpServer(
     {
       name: 'agy-colab',
-      version: '1.3.8',
+      version: '1.3.9',
     },
     {
       capabilities: {

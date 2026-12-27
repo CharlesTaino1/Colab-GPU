@@ -5,6 +5,48 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 本项目遵循语义化版本（SemVer）规范，记录各正式版本的新增功能、架构变更、安全加固与缺陷修复。
 
+## [1.3.9] - 2026-12-27
+
+> **`v1.3.9` Zero-Restart MCP Hot-Swap, Colab-Verified Tier Badges & Windows `tar.exe` Hardening**
+>
+> **`v1.3.9` 零重启 MCP 热切换守护、Colab 真实订阅徽章与 Windows `tar.exe` 加固版**
+
+### English Summary
+
+#### Added & Changed
+- **Zero-Restart MCP Stdio Hot-Swap Supervisor & One-Click Hot Reload (#40) (`src/server/stdio-supervisor.ts`, `src/server/index.ts`, `src/server/tools/app-tools.ts`, `src/server/updater/updater.ts`, `src/ui/App.tsx`, `src/ui/components/AuthProxyModal.tsx`, `src/ui/lib/mcp-client.ts`)**:
+  - Introduced a dual-role parent stdio proxy + child MCP worker supervisor (`runStdioSupervisor`) that caches the host `initialize` handshake for synthetic replay, buffers in-flight requests during worker swaps, recovers automatically on worker crashes, and emits `notifications/tools/list_changed` + `notifications/resources/list_changed` on reload.
+  - Added app-only `app_reload_server` and one-click UI hot-reload triggers so both global (`~/.gemini/config/plugins/agy-colab`) and workspace (`.agents/plugins/agy-colab`) updates hot-swap the MCP worker in ~150ms without restarting Antigravity or dropping active GPUs.
+  - Added end-to-end supervisor regression coverage in `tests/stdio-supervisor.test.mjs`.
+- **Colab-Only Subscription Tier Badges (#41) (`src/server/tools/dashboard.ts`, `src/ui/components/AccountStrip.tsx`, `src/ui/components/AuthProxyModal.tsx`, `src/ui/lib/scheduler.ts`, `tests/tier-badge.test.mjs`)**:
+  - Removed legacy manual `tierTag` overrides from dashboard views and UI components so tier badges (`Pro+` / `Pro` / `Free`) strictly reflect live `/v1beta/subscription` responses from Colab.
+  - Kept `/v1beta/subscription` and `/v1beta/runtimespecs` refreshed even when reusing cached idle CCU, and prevented frozen-account snapshots from carrying stale tier or eligible-GPU metadata.
+- **Windows Native `System32` `bsdtar` Resolution (#42) (`scripts/package-release.mjs`, `scripts/update-plugin.mjs`, `src/server/cli/colab-run.ts`, `src/server/updater/updater.ts`)**:
+  - Explicitly resolved `%SystemRoot%\System32\tar.exe` on `win32` to prevent Git Bash / MSYS2 GNU `tar` from misinterpreting Windows drive-letter paths (`C:\...`) as remote hostnames during release packaging, self-updates, and `colab-run` tarball uploads.
+- **CI Architecture, Supply-Chain Gates & Docs (#39, #42, #46, `9c3d0ae`)**:
+  - Overhauled GitHub Actions CI & release pipelines with build provenance attestation, fixed PR labeler rules, migrated `.github/release-drafter.yml` to v8.0.0 schema and enforced it in Gate 6 (`tests/gates.test.mjs`), and tuned Dependabot minor/patch grouping.
+  - Refreshed bilingual `README.md` and `docs/README.zh-CN.md` architecture diagrams and dark/light UI screenshots.
+- **Dependencies (#43, #47)**:
+  - Updated `@modelcontextprotocol/sdk` (`1.32.2 → 1.32.3`), `undici` (`7.30.2 → 7.30.5`), `esbuild` (`0.25.12 → 0.28.2`), `@types/node` (`22.20.7 → 22.20.8`), and `@types/react` (`19.3.3 → 19.3.4`).
+
+### 中文摘要
+
+#### 新增与优化
+- **零重启 MCP Stdio 热切换守护与一键热重载（#40）（`stdio-supervisor.ts`、`index.ts`、`app-tools.ts`、`updater.ts`、`App.tsx`、`AuthProxyModal.tsx`、`mcp-client.ts`）**：
+  - 引入双角色父级 stdio 代理 + 子级 MCP Worker 守护进程（`runStdioSupervisor`），缓存宿主 `initialize` 握手用于无感合成重放、缓冲切换期在途请求、支持 Worker 异常崩溃自动拉起，并在切换完成后广播 `notifications/tools/list_changed` 与 `notifications/resources/list_changed`。
+  - 新增仅面板可见的 `app_reload_server` 与一键热重载按钮，无论是全局目录（`~/.gemini/config/plugins/agy-colab`）还是工作区目录（`.agents/plugins/agy-colab`）更新，均可在约 150ms 内完成 MCP Worker 无感切换，无需重启 Antigravity 也不掉在用 GPU。
+  - 新增 `tests/stdio-supervisor.test.mjs` 完整覆盖跨版本热切换与异常恢复测试。
+- **仅展示 Colab 返回的真实订阅等级徽章（#41）（`dashboard.ts`、`AccountStrip.tsx`、`AuthProxyModal.tsx`、`scheduler.ts`、`tests/tier-badge.test.mjs`）**：
+  - 移除仪表盘视图与前端组件中的手动 `tierTag` 覆盖，确保账号卡片与设置弹窗中的 `Pro+` / `Pro` / `Free` 徽章严格以 Colab `/v1beta/subscription` 实时返回为准。
+  - 复用空闲 CCU 缓存时同步刷新 `/v1beta/subscription` 与 `/v1beta/runtimespecs`，并阻止冻结账号快照残留旧的订阅等级或可用 GPU 资格信息。
+- **Windows 原生 `System32` `bsdtar` 路径解析修复（#42）（`package-release.mjs`、`update-plugin.mjs`、`colab-run.ts`、`updater.ts`）**：
+  - 在 `win32` 平台显式解析 `%SystemRoot%\System32\tar.exe`，彻底避免 Git Bash / MSYS2 环境中的 GNU `tar` 将 `C:\...` 盘符误判为远程主机名导致打包、自更新或 `colab-run` 上传失败。
+- **CI 架构、供应链门禁与双语文档（#39、#42、#46、`9c3d0ae`）**：
+  - 重构 CI 与发布流水线并加固构建溯源证明，修复 PR 自动标签规则，将 `.github/release-drafter.yml` 升级至 v8.0.0 Schema 并纳入 Gate 6 自动化校验（`tests/gates.test.mjs`），同时优化 Dependabot 次版本/补丁分组策略。
+  - 全面更新双语 `README.md` / `docs/README.zh-CN.md` 架构图与深浅双色实机截图。
+- **依赖升级（#43、#47）**：
+  - 升级 `@modelcontextprotocol/sdk`（`1.32.2 → 1.32.3`）、`undici`（`7.30.2 → 7.30.5`）、`esbuild`（`0.25.12 → 0.28.2`）、`@types/node`（`22.20.7 → 22.20.8`）与 `@types/react`（`19.3.3 → 19.3.4`）。
+
 ## [1.3.8] - 2026-12-24
 
 > **`v1.3.8` Colab Public API (`v1beta/runtimes`) Preview Release (paving the way for `v1.4.0`)**

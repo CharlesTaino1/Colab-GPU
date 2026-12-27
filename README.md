@@ -12,7 +12,7 @@
 
 <p>
   <a href="https://github.com/Gruu6y/Colab-GPU/releases"><img src="https://img.shields.io/github/v/release/Gruu6y/Colab-GPU?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Version-1.3.8-0f172a?style=flat-square" alt="Version 1.3.8" />
+  <img src="https://img.shields.io/badge/Version-1.3.9-0f172a?style=flat-square" alt="Version 1.3.9" />
   <img src="https://img.shields.io/badge/Grab%20Speed-Sub--Second%20API%20Race-ef4444?style=flat-square" alt="Sub-Second API Race" />
   <img src="https://img.shields.io/badge/Protocol-Colab%20Public%20API%20(v1beta)%20%2B%20OAuth2%20PKCE-f59e0b?style=flat-square" alt="Colab Public API (v1beta) + OAuth2 PKCE" />
   <img src="https://img.shields.io/badge/GCP%20Quota-Zero--gcloud%20Free%20Bootstrap-0ea5e9?style=flat-square" alt="Zero-gcloud Free GCP Quota Bootstrap" />
@@ -26,7 +26,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.png" />
-  <img src="docs/images/hero-dark.png" width="100%" alt="Colab GPU v1.3.8 Bilingual Sidecar Console" />
+  <img src="docs/images/hero-dark.png" width="100%" alt="Colab GPU v1.3.9 Bilingual Sidecar Console" />
 </picture>
 
 <sub>Real dark &amp; light screenshots from the compiled <code>dist/ui/index.html</code> bundle using fictional <code>@example.com</code> accounts (zero real credentials or workspaces) — showcasing auto-detected <code>Pro+ / Pro</code> subscription tier badges (<code>/v1beta/subscription</code>), <code>(accelerator, shape)</code> eligibility filtering, and <code>v1beta/runtimes</code> racing. Switch <code>EN / 中文</code> live from the top-right toggle.</sub>
@@ -35,7 +35,7 @@
 
 > **Scope & Non-Affiliation**: Independent open-source project (`GPL-3.0-only`), **not affiliated with or endorsed by Google LLC**. Supports **Google Antigravity** natively (`ui://` Sidecar), one-command single-source `--harness` registration for **Codex** and **DeepSeek Harness**, and **zero-code-change compatibility with any standard MCP client** (Claude Code, Cursor, Windsurf, Gemini CLI, Cline, Zed, etc.) — want a dedicated one-command `--harness` installer preset? **[Request a Harness Preset](https://github.com/Gruu6y/Colab-GPU/issues/new?template=harness_request.yml)**.
 
-> **`v1.3.8` Public API Preview (Paving the Way for `v1.4.0`)**: Migrates the GPU runtime lifecycle (`assign`, `list`, `refresh`, `delete`, `runtimespecs`, `subscription`) from legacy `/tun/m/assign` to the official Google Colab Public API (`colaboratory.googleapis.com/v1beta/runtimes`) with `200s` LRO `:wait` polling (resolving 30s `A100 80G` 503 timeouts), zero-`gcloud` free GCP Quota Project auto-bootstrap (never touching custom/paid projects), `(accelerator, shape)` preflight eligibility via `/v1beta/runtimespecs`, auto-detected `Pro+ / Pro / Free` tier badges via `/v1beta/subscription`, detached LRO orphan reaping, 43-minute single-card `GET /v1beta/{runtimeName}` fast token renewal, and anti-false-kill keep-alive verification.
+> **`v1.3.9` Zero-Restart Hot-Swap & Colab Public API (`v1beta`) Release**: Builds on `v1.3.8`'s official Google Colab Public API (`colaboratory.googleapis.com/v1beta/runtimes`) migration with a **Zero-Restart MCP Stdio Hot-Swap Supervisor** (`stdio-supervisor.ts`, `app_reload_server`) for ~150ms in-place upgrades without restarting Antigravity or dropping active GPUs, **Colab-only verified `/v1beta/subscription` tier badges** (`Pro+ / Pro / Free`), **Windows native `System32\tar.exe` resolution** for Git Bash environments, and refreshed SDK/HTTP dependencies (`@modelcontextprotocol/sdk 1.32.3`, `undici 7.30.5`).
 
 ---
 
@@ -43,7 +43,7 @@
 
 `colab-cli` and browser/cookie scripts fail in real multi-GPU AI-Agent workflows: slow serial retries miss scarce `G4 96G` / `H100` / `A100 80G` windows, silent `A100 80G → 40G` downgrades waste Compute Units, and idle runtimes quietly burn balance. **Colab GPU (`agy-colab`)** talks directly to Google Colab's official Public API (`v1beta`) + Jupyter WebSocket endpoints over `undici` with zero browser overhead.
 
-| Dimension | `colab-cli` / Browser Scripts | Colab GPU (`v1.3.8`) |
+| Dimension | `colab-cli` / Browser Scripts | Colab GPU (`v1.3.9`) |
 | :--- | :--- | :--- |
 | **Grabbing Speed** | Serial CLI retries or fragile DOM polling | **Official Colab Public API (`v1beta/runtimes`)** `200s` LRO `:wait` racing + `(accelerator, shape)` `/v1beta/runtimespecs` preflight + soft-throttle stepped backoff + `AIMD 429` |
 | **VRAM & Excess Guard** | Silently accepts `A100 40G` downgrades; leaves orphan VMs | **Real VRAM probe** rejects stealth downgrades + **detached LRO orphan reaper** + crash-safe `pendingOperations` + baseline-diff `stopAndVerify` |
@@ -54,10 +54,10 @@
 
 ---
 
-## Core Capabilities (`v1.3.8`)
+## Core Capabilities (`v1.3.9`)
 
 <p align="center">
-  <img src="docs/images/features-bento.png" width="100%" alt="Colab GPU v1.3.8 six core feature pillars" />
+  <img src="docs/images/features-bento.png" width="100%" alt="Colab GPU v1.3.9 six core feature pillars" />
 </p>
 
 | Pillar | What You Get |
@@ -73,7 +73,7 @@
 <summary><strong>📸 Real UI Preview: 🤗 Zero-Leak HuggingFace Model Hub</strong></summary>
 
 <p align="center">
-  <img src="docs/images/hub-dark.png" width="100%" alt="Colab GPU v1.3.8 Zero-Leak HuggingFace Model Hub" />
+  <img src="docs/images/hub-dark.png" width="100%" alt="Colab GPU v1.3.9 Zero-Leak HuggingFace Model Hub" />
 </p>
 
 </details>
@@ -91,7 +91,7 @@ Instead of leaving multi-hour Colab jobs running blind in a terminal—or burnin
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/tasks-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="docs/images/tasks-light.png" />
-  <img src="docs/images/tasks-dark.png" width="100%" alt="Colab GPU v1.3.8 Task Pool: Multi-Agent 2-GPU Sharding and Zero-Token Auto-ETA" />
+  <img src="docs/images/tasks-dark.png" width="100%" alt="Colab GPU v1.3.9 Task Pool: Multi-Agent 2-GPU Sharding and Zero-Token Auto-ETA" />
 </picture>
 
 <sub>Live Task Pool view (auto-adapts to dark/light mode): <code>agent-trainer</code> shards Qwen2.5-14B LoRA + vLLM eval across <code>G4 96G</code> &amp; <code>H100 80G</code> (<code>tqdm</code>-calibrated at 0 LLM tokens), <code>agent-vision</code> runs detached SDXL distillation on <code>L4</code> (step-calibrated ETA), and completed runs record calibration baselines.</sub>
@@ -108,7 +108,7 @@ Instead of leaving multi-hour Colab jobs running blind in a terminal—or burnin
 ## Architecture
 
 <p align="center">
-  <img src="docs/images/architecture.png" width="100%" alt="Colab GPU v1.3.8 Dual-Visibility MCP Architecture" />
+  <img src="docs/images/architecture.png" width="100%" alt="Colab GPU v1.3.9 Dual-Visibility MCP Architecture" />
 </p>
 
 **Strict Dual-Visibility Boundary (`18` Agent Tools vs. `34` App-Only UI Tools)**:
@@ -138,7 +138,7 @@ Instead of leaving multi-hour Colab jobs running blind in a terminal—or burnin
 
 ### Option A: Portable Release Bundle (Recommended · Zero `npm install`)
 
-1. Download **`agy-colab-v1.3.8.zip`** (Windows) or **`agy-colab-v1.3.8.tar.gz`** (macOS / Linux) from [**GitHub Releases**](https://github.com/Gruu6y/Colab-GPU/releases/latest).
+1. Download **`agy-colab-v1.3.9.zip`** (Windows) or **`agy-colab-v1.3.9.tar.gz`** (macOS / Linux) from [**GitHub Releases**](https://github.com/Gruu6y/Colab-GPU/releases/latest).
 2. Extract and run inside the `agy-colab/` folder:
    ```bash
    node install-portable.mjs
@@ -207,7 +207,7 @@ Zero code changes are required — after installing the canonical bundle (`node 
 
 The bundled [`skills/colab-agent-workflow/SKILL.md`](./skills/colab-agent-workflow/SKILL.md) enforces a zero-waste protocol:
 
-0. **Pre-Flight Version Alignment & Incremental Iteration (`#32`)**: Read the SSOT-locked installed `agy-colab` version directly from `SKILL.md` (zero server/`colab_status` plumbing; plugin updates remain strictly manual user actions) and check it against the workspace's `# agy-colab-workflow: v1.3.8` baseline stamp & Version Capability Evolution Matrix — strictly preserving the user's established tech stack and confirming minimal incremental workflow upgrades before iterating.
+0. **Pre-Flight Version Alignment & Incremental Iteration (`#32`)**: Read the SSOT-locked installed `agy-colab` version directly from `SKILL.md` (zero server/`colab_status` plumbing; plugin updates remain strictly manual user actions) and check it against the workspace's `# agy-colab-workflow: v1.3.9` baseline stamp & Version Capability Evolution Matrix — strictly preserving the user's established tech stack and confirming minimal incremental workflow upgrades before iterating.
 1. **Inspect & Claim**: Call `colab_status` → claim matching `[READY]` cards directly via `colab_claim_card` (`1..4` cards in one atomic call).
 2. **Long-Poll Race (If Needed)**: Confirm GPU specs, CU cost, and Drive needs with the user in one turn → `colab_race_start` (`owner`, `userConfirmed: true`, `waitSec: 45`, `autoClaim: true`). No timer/sleep polling.
 3. **Register & Execute**: Create a Task Pool card (`colab_task_create` with positive ETA) → run Python/shell/files via `colab_exec` / `colab_files` / `colab_mount_drive` or zero-token `dist/colab-run.mjs` (`exec`, `logs --follow --task-id`, `upload --tar`, `hf-pull`, `drive-mount`, `keepalive`).
@@ -234,8 +234,8 @@ The bundled [`skills/colab-agent-workflow/SKILL.md`](./skills/colab-agent-workfl
 npm run version:check    # Verify single SemVer SSOT across manifests, code, SKILL.md & docs
 npm run typecheck        # Typecheck React UI & MCP Server
 npm run build            # Build dist/ui/index.html, server.mjs, task-ping.mjs & colab-run.mjs
-npm run test:gates       # Run architecture, XSS/secret hygiene, zero-demo & asset gates
-npm test                 # Run all 19 unit & MCP stdio integration test suites
+npm run test:gates       # Run 6 architecture, XSS/secret hygiene, zero-demo, CI & asset gates
+npm test                 # Run all 21 unit & MCP stdio integration test suites
 npm run install:plugin   # Deploy to ~/.gemini/config/plugins/agy-colab (-- --copy-deps)
 npm run update:plugin    # Check/apply SHA-256 verified GitHub Release updates (-- --check)
 npm run package:release  # Build portable .zip / .tar.gz bundles + SHA256SUMS.txt
@@ -261,7 +261,7 @@ Colab-GPU/
 │   │   ├── updater/                      # SHA-256 verified GitHub Release updater
 │   │   └── tools/                        # agent-tools.ts (18 colab_*), app-tools.ts (34 app_*), dashboard.ts, adopt.ts
 │   └── ui/                               # React 19 single-file MCP App console
-└── tests/                                # 19 domain & architectural gate suites (node:test)
+└── tests/                                # 21 domain & architectural gate suites (node:test)
 ```
 
 </details>
@@ -280,7 +280,7 @@ Colab-GPU/
   author  = {Gruu6y},
   title   = {{Colab GPU (agy-colab): Direct Google Colab GPU Orchestrator, Multi-Exit Proxy Pool & Agent Task Cockpit}},
   year    = {2026},
-  version = {1.3.8},
+  version = {1.3.9},
   license = {GPL-3.0-only},
   url     = {https://github.com/Gruu6y/Colab-GPU}
 }
