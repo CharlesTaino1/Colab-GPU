@@ -489,41 +489,58 @@ export const StatusBeacon = React.memo(function StatusBeacon({
         </div>
       </nav>
 
-      {alerts.map((alert) => (
-        <div
-          key={alert.id}
-          className={`alert-banner ${alert.severity === 'warning' ? 'warning' : ''}`}
-        >
-          <div className="alert-inner">
-            <div className="alert-text">
-              <strong>{alert.severity === 'critical' ? '⚠ ' : 'ℹ '}{alert.title}</strong>
-              <span>{alert.detail}</span>
-            </div>
-            {alert.endpoint && alert.accountId ? (
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => onEmergencyStopAlert(alert)}
-              >
-                {alert.code === 'GHOST_GPU'
-                  ? pick('☠ 强杀幽灵卡', '☠ Kill Ghost')
-                  : pick('■ 核查 / 关停', '■ Inspect / Stop')}
-              </button>
-            ) : (
-              alert.code === 'ACCOUNT_ERROR' && (
+      {alerts.map((alert) => {
+        let displayTitle = alert.title;
+        let displayDetail = alert.detail;
+        if (isEn && alert.code === 'ACCOUNT_ERROR') {
+          const m = alert.title.match(/^账号\s+(.+?)\s+同步受阻(?:\s*\(连续\s*(\d+)\s*次\))?$/);
+          if (m) {
+            displayTitle = `Account ${m[1]} sync blocked${m[2] ? ` (${m[2]}x)` : ''}`;
+          }
+          if (/TOS_NOT_ACCEPTED|服务条款/i.test(alert.detail)) {
+            displayDetail =
+              'One-time free Google Cloud Terms of Service acceptance is required to activate the official v1beta API (no billing).';
+          }
+        }
+        return (
+          <div
+            key={alert.id}
+            className={`alert-banner ${alert.severity === 'warning' ? 'warning' : ''}`}
+          >
+            <div className="alert-inner">
+              <div className="alert-text">
+                <strong>
+                  {alert.severity === 'critical' ? '⚠ ' : 'ℹ '}
+                  {displayTitle}
+                </strong>
+                <span>{displayDetail}</span>
+              </div>
+              {alert.endpoint && alert.accountId ? (
                 <button
                   type="button"
-                  className="btn"
-                  disabled={loading}
-                  onClick={onRefresh}
+                  className="btn btn-danger"
+                  onClick={() => onEmergencyStopAlert(alert)}
                 >
-                  {pick('↻ 立即重试', '↻ Retry Now')}
+                  {alert.code === 'GHOST_GPU'
+                    ? pick('☠ 强杀幽灵卡', '☠ Kill Ghost')
+                    : pick('■ 核查 / 关停', '■ Inspect / Stop')}
                 </button>
-              )
-            )}
+              ) : (
+                alert.code === 'ACCOUNT_ERROR' && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={loading}
+                    onClick={onRefresh}
+                  >
+                    {pick('↻ 立即重试', '↻ Retry Now')}
+                  </button>
+                )
+              )}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </header>
   );
 });

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useI18n } from '../lib/i18n';
-import { isClientAuthError } from '../lib/scheduler';
+import { mcpClient } from '../lib/mcp-client';
+import { buildClientGcpTosUrl, isClientAuthError, isClientGcpTosError } from '../lib/scheduler';
 import type { AccountView } from '../types';
 
 interface AccountStripProps {
@@ -15,6 +16,7 @@ interface AccountStripProps {
   onUpdateAccountNote: (accountId: string, note: string) => Promise<void> | void;
   onToggleFreezeAccount: (accountId: string, frozen: boolean) => Promise<void> | void;
   onRequestDeleteAccount: (accountId: string) => void;
+  onBootstrapAccountQuota?: (accountId: string) => Promise<unknown> | void;
   onRefresh?: () => void;
 }
 
@@ -61,6 +63,7 @@ export const AccountStrip = React.memo(function AccountStrip({
   onUpdateAccountNote,
   onToggleFreezeAccount,
   onRequestDeleteAccount,
+  onBootstrapAccountQuota,
   onRefresh,
 }: AccountStripProps) {
   const { isEn, pick } = useI18n();
@@ -143,6 +146,10 @@ export const AccountStrip = React.memo(function AccountStrip({
             const exp = acct.expiringBatch;
             const unknownTxt = pick('未知', 'Unknown');
             const displayTier = !isFrozen ? acct.detectedTier : undefined;
+            const isTosRequired =
+              !isFrozen &&
+              Boolean(acct.gcpTosRequired || isClientGcpTosError(acct.error || acct.lastSyncError));
+            const tosUrl = acct.gcpTosUrl || buildClientGcpTosUrl(acct.email);
 
             return (
               <div
@@ -187,6 +194,16 @@ export const AccountStrip = React.memo(function AccountStrip({
                           }
                         >
                           {pick('❄ 已冻结', '❄ Frozen')}
+                        </span>
+                      ) : isTosRequired ? (
+                        <span
+                          className="badge run"
+                          title={pick(
+                            '该账号尚未同意免费 Google Cloud 基础条款（不绑卡、仅需一次），点击下方按钮打开同意页并初始化',
+                            'One-time free Google Cloud Terms required for v1beta API (no billing); click below to accept & initialize'
+                          )}
+                        >
+                          {pick('📜 需同意条款', '📜 Accept ToS')}
                         </span>
                       ) : acct.syncState === 'stale' ? (
                         <span
@@ -397,6 +414,40 @@ export const AccountStrip = React.memo(function AccountStrip({
                     </div>
                   </div>
                 </div>
+
+                {isTosRequired && (
+                  <div className="acct-tos-bar" role="status" onClick={(e) => e.stopPropagation()}>
+                    <span className="acct-tos-text">
+                      {pick(
+                        '启用官方 v1beta 接口需同意一次免费 GCP 条款（不绑卡、不扣费）',
+                        'One-time free GCP Terms required for official v1beta API (no billing)'
+                      )}
+                    </span>
+                    <div className="acct-tos-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ height: 22, padding: '0 8px', fontSize: 11 }}
+                        onClick={() => void mcpClient.openExternalUrl(tosUrl)}
+                      >
+                        {pick('打开同意页', 'Accept ToS')}
+                      </button>
+                      {onBootstrapAccountQuota && (
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ height: 22, padding: '0 8px', fontSize: 11 }}
+                          disabled={isActionBusy}
+                          onClick={() => void onBootstrapAccountQuota(acct.id)}
+                        >
+                          {isActionBusy
+                            ? pick('初始化中…', 'Verifying…')
+                            : pick('我已同意，初始化', 'Verify & Init')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {isExpanded && (
                   <div className="acct-specs-drawer" onClick={(e) => e.stopPropagation()}>

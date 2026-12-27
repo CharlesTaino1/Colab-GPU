@@ -202,6 +202,9 @@ test('MCP stdio server initializes with MCP-App capabilities, serves ui:// resou
       'app_account_update must expose boolean autoMountDrive preference'
     );
 
+    assert.ok(byName.app_account_bootstrap_quota, 'app_account_bootstrap_quota must exist');
+    assert.deepEqual(byName.app_account_bootstrap_quota._meta?.ui?.visibility, ['app']);
+
     // Dual-visibility boundary: no model-visible colab_* tool may expose credential delete or freeze
     for (const tool of toolsRes.tools) {
       if (tool._meta?.ui?.visibility === undefined) {
@@ -266,7 +269,7 @@ test('MCP stdio server initializes with MCP-App capabilities, serves ui:// resou
     const colabTools = toolsRes.tools.filter((t) => t.name.startsWith('colab_'));
     const appTools = toolsRes.tools.filter((t) => t.name.startsWith('app_'));
     assert.equal(colabTools.length, 18, `Expected 18 colab_* tools, got ${colabTools.length}`);
-    assert.equal(appTools.length, 34, `Expected 34 app_* tools, got ${appTools.length}`);
+    assert.equal(appTools.length, 35, `Expected 35 app_* tools, got ${appTools.length}`);
 
     // Verify app_test_race_notify stays app-only and no colab_* tool exposes notify test/config
     assert.ok(byName.app_test_race_notify, 'app_test_race_notify must exist');

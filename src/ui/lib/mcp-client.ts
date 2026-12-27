@@ -16,6 +16,7 @@ import type {
   ProxyNodeConfig,
   ProxyPoolSnapshot,
   ProxyPoolStrategy,
+  QuotaBootstrapResult,
   ReloadServerResult,
   UpdateApplyResult,
   UpdateCheckResult,
@@ -246,7 +247,7 @@ class McpBridgeClient {
         await oldApp.close().catch(() => {});
       }
 
-      const app = new App({ name: 'Colab GPU', version: '1.3.9' }, {});
+      const app = new App({ name: 'Colab GPU', version: '1.4.0' }, {});
 
       app.ontoolresult = (result) => {
         const sc = result?.structuredContent as Partial<DashboardSnapshot> | undefined;
@@ -582,6 +583,28 @@ class McpBridgeClient {
       accountId,
       ...(force ? { force: true } : {}),
     });
+  }
+
+  async bootstrapAccountQuota(accountId: string, forceRefresh = true): Promise<QuotaBootstrapResult> {
+    try {
+      return await this.callTool<QuotaBootstrapResult>('app_account_bootstrap_quota', {
+        accountId,
+        ...(forceRefresh ? { forceRefresh: true } : {}),
+      });
+    } catch (err) {
+      if (isUnknownToolError(err)) {
+        throw new Error(
+          this.isLoopbackConsole()
+            ? getCurrentLocale() === 'en'
+              ? 'Backend server not yet reloaded (quota bootstrap action unavailable). Refresh after restarting MCP host.'
+              : '后端进程尚未重载（暂不支持一键初始化免费配额项目），请重启宿主 MCP 会话后刷新'
+            : getCurrentLocale() === 'en'
+              ? 'Backend server not yet reloaded (quota bootstrap action unavailable). Reload agy-colab in Settings → Updates.'
+              : '后端进程尚未重载（暂不支持一键初始化免费配额项目），请在 设置 → 插件更新 重载后端后重试'
+        );
+      }
+      throw err;
+    }
   }
 
   async checkUpdate(force = false): Promise<UpdateCheckResult> {

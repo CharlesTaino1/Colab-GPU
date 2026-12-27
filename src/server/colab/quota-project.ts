@@ -8,6 +8,7 @@ export const DEFAULT_CRM_DOMAIN = 'https://cloudresourcemanager.googleapis.com';
 export const DEFAULT_SERVICE_USAGE_DOMAIN = 'https://serviceusage.googleapis.com';
 export const COLAB_PUBLIC_API_SERVICE = 'colaboratory.googleapis.com';
 export const SERVICE_USAGE_API_SERVICE = 'serviceusage.googleapis.com';
+export const GCP_TOS_CONSOLE_URL = 'https://console.cloud.google.com/';
 
 const SLASH_RE = /\/+$/;
 const TOS_RE = /TOS_NOT_ACCEPTED|TERMS[_ ]OF[_ ]SERVICE|ACCEPT THE TERMS|MUST ACCEPT GOOGLE CLOUD/i;
@@ -175,6 +176,16 @@ const strSafe = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v ??
 
 export function isTosNotAcceptedError(raw: unknown): boolean {
   return TOS_RE.test(strSafe(raw));
+}
+
+export function buildGcpTosConsentUrl(email?: string): string {
+  const clean = typeof email === 'string' ? email.trim() : '';
+  if (!clean) return GCP_TOS_CONSOLE_URL;
+  const params = new URLSearchParams({
+    Email: clean,
+    continue: GCP_TOS_CONSOLE_URL,
+  });
+  return `https://accounts.google.com/AccountChooser?${params.toString()}`;
 }
 
 const isSuDisabled = (text: string) => SU_DISABLED_RE.test(text) && SU_SVC_RE.test(text);

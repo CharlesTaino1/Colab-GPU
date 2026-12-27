@@ -4,7 +4,7 @@
 
 # Colab GPU
 
-**Direct Colab Public API (`v1beta`) GPU Racer, Zero-`gcloud` PKCE Auth, Native Runtime Executor & Zero-Token Agent Task Pool**
+**Direct Colab Public API (`v1beta`) GPU Racer · Zero-`gcloud` PKCE & In-Plugin ToS · Zero-Restart Hot-Swap · Native Exec & Zero-Token Task Pool**
 
 **English (Current)** | [简体中文](./docs/README.zh-CN.md)
 
@@ -12,10 +12,10 @@
 
 <p>
   <a href="https://github.com/Gruu6y/Colab-GPU/releases"><img src="https://img.shields.io/github/v/release/Gruu6y/Colab-GPU?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Version-1.3.9-0f172a?style=flat-square" alt="Version 1.3.9" />
+  <img src="https://img.shields.io/badge/Version-1.4.0-0f172a?style=flat-square" alt="Version 1.4.0" />
   <img src="https://img.shields.io/badge/Grab%20Speed-Sub--Second%20API%20Race-ef4444?style=flat-square" alt="Sub-Second API Race" />
   <img src="https://img.shields.io/badge/Protocol-Colab%20Public%20API%20(v1beta)%20%2B%20OAuth2%20PKCE-f59e0b?style=flat-square" alt="Colab Public API (v1beta) + OAuth2 PKCE" />
-  <img src="https://img.shields.io/badge/GCP%20Quota-Zero--gcloud%20Free%20Bootstrap-0ea5e9?style=flat-square" alt="Zero-gcloud Free GCP Quota Bootstrap" />
+  <img src="https://img.shields.io/badge/GCP%20Quota-Zero--gcloud%20%2B%20In--Plugin%20ToS-0ea5e9?style=flat-square" alt="Zero-gcloud + In-Plugin Free GCP ToS" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Node-%3E%3D22.0.0-16a34a?style=flat-square" alt="Node >= 22" />
   <a href="https://github.com/Gruu6y/Colab-GPU/actions"><img src="https://img.shields.io/github/actions/workflow/status/Gruu6y/Colab-GPU/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
@@ -26,16 +26,16 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.png" />
-  <img src="docs/images/hero-dark.png" width="100%" alt="Colab GPU v1.3.9 Bilingual Sidecar Console" />
+  <img src="docs/images/hero-dark.png" width="100%" alt="Colab GPU v1.4.0 Bilingual Sidecar Console" />
 </picture>
 
-<sub>Real dark &amp; light screenshots from the compiled <code>dist/ui/index.html</code> bundle using fictional <code>@example.com</code> accounts (zero real credentials or workspaces) — showcasing auto-detected <code>Pro+ / Pro</code> subscription tier badges (<code>/v1beta/subscription</code>), <code>(accelerator, shape)</code> eligibility filtering, and <code>v1beta/runtimes</code> racing. Switch <code>EN / 中文</code> live from the top-right toggle.</sub>
+<sub>Real dark &amp; light screenshots from the compiled <code>v1.4.0</code> <code>dist/ui/index.html</code> bundle using fictional <code>@example.com</code> accounts (zero real credentials or workspaces) — showcasing live <code>Pro+ / Pro</code> subscription tier badges (<code>/v1beta/subscription</code>), inline one-click free GCP ToS activation (<code>📜 Accept ToS</code> → <code>Verify &amp; Init</code>), <code>(accelerator, shape)</code> eligibility filtering, and <code>v1beta/runtimes</code> racing. Switch <code>EN / 中文</code> live from the top-right toggle.</sub>
 
 </div>
 
 > **Scope & Non-Affiliation**: Independent open-source project (`GPL-3.0-only`), **not affiliated with or endorsed by Google LLC**. Supports **Google Antigravity** natively (`ui://` Sidecar), one-command single-source `--harness` registration for **Codex** and **DeepSeek Harness**, and **zero-code-change compatibility with any standard MCP client** (Claude Code, Cursor, Windsurf, Gemini CLI, Cline, Zed, etc.) — want a dedicated one-command `--harness` installer preset? **[Request a Harness Preset](https://github.com/Gruu6y/Colab-GPU/issues/new?template=harness_request.yml)**.
 
-> **`v1.3.9` Zero-Restart Hot-Swap & Colab Public API (`v1beta`) Release**: Builds on `v1.3.8`'s official Google Colab Public API (`colaboratory.googleapis.com/v1beta/runtimes`) migration with a **Zero-Restart MCP Stdio Hot-Swap Supervisor** (`stdio-supervisor.ts`, `app_reload_server`) for ~150ms in-place upgrades without restarting Antigravity or dropping active GPUs, **Colab-only verified `/v1beta/subscription` tier badges** (`Pro+ / Pro / Free`), **Windows native `System32\tar.exe` resolution** for Git Bash environments, and refreshed SDK/HTTP dependencies (`@modelcontextprotocol/sdk 1.32.3`, `undici 7.30.5`).
+> **`v1.4.0` Official Colab Public API (`v1beta`) Production Graduation**: Completes the end-to-end official Google Colab Public API (`colaboratory.googleapis.com/v1beta/runtimes`) release cycle with **in-plugin one-time free GCP Terms of Service (`TOS_NOT_ACCEPTED`) onboarding** (pinned-email `AccountChooser` link + one-click `app_account_bootstrap_quota` directly in OAuth Step-2, `AccountStrip`, and Accounts management — zero `gcloud`, no credit card), **Zero-Restart MCP Stdio Hot-Swap Supervisor** (`~150ms` in-place worker reload without restarting Antigravity or dropping active GPUs), **Colab-only live `/v1beta/subscription` tier badges** (`Pro+ / Pro / Free`), **Windows native `System32\tar.exe` resolution**, and refreshed bilingual `v1.4.0` 2x Retina screenshots & diagrams.
 
 ---
 
@@ -43,37 +43,37 @@
 
 `colab-cli` and browser/cookie scripts fail in real multi-GPU AI-Agent workflows: slow serial retries miss scarce `G4 96G` / `H100` / `A100 80G` windows, silent `A100 80G → 40G` downgrades waste Compute Units, and idle runtimes quietly burn balance. **Colab GPU (`agy-colab`)** talks directly to Google Colab's official Public API (`v1beta`) + Jupyter WebSocket endpoints over `undici` with zero browser overhead.
 
-| Dimension | `colab-cli` / Browser Scripts | Colab GPU (`v1.3.9`) |
+| Dimension | `colab-cli` / Browser Scripts | Colab GPU (`v1.4.0`) |
 | :--- | :--- | :--- |
 | **Grabbing Speed** | Serial CLI retries or fragile DOM polling | **Official Colab Public API (`v1beta/runtimes`)** `200s` LRO `:wait` racing + `(accelerator, shape)` `/v1beta/runtimespecs` preflight + soft-throttle stepped backoff + `AIMD 429` |
 | **VRAM & Excess Guard** | Silently accepts `A100 40G` downgrades; leaves orphan VMs | **Real VRAM probe** rejects stealth downgrades + **detached LRO orphan reaper** + crash-safe `pendingOperations` + baseline-diff `stopAndVerify` |
-| **Auth & Proxy Pool** | Fragile cookies or single global proxy | **Isolated PKCE OAuth** + **zero-`gcloud` free GCP Quota Project bootstrap** + **auto `Pro+ / Pro / Free` tier detection** + **collision-free 1-IP-per-account `per_account`** breaker |
-| **Keep-Alive & Watchdog** | Dies when IDE closes; zero idle-burn protection | **Detached Keep-Alive Daemon** + **43m single-card `GET /v1beta/{runtimeName}` renewal** + **anti-false-kill `v1beta` + `/api/kernels` fallback** + **multi-signal watchdog** |
+| **Auth, ToS & Proxy Pool** | Fragile cookies, manual `gcloud`, or single proxy | **Isolated PKCE OAuth** + **zero-`gcloud` free GCP bootstrap & in-plugin one-click ToS onboarding** + **live `Pro+ / Pro / Free` badges** + **collision-free 1-IP-per-account `per_account`** breaker |
+| **Keep-Alive & Updates** | Dies when IDE closes; upgrades drop active GPUs | **Detached Keep-Alive Daemon** + **43m single-card `v1beta` renewal** + **anti-false-kill fallback** + **~150ms Zero-Restart MCP Stdio Hot-Swap** |
 | **Exec, Drive & Weights** | External CLI wrappers; manual `HF_TOKEN` leaks in chat | **Native `colab_exec` / `colab-run.mjs`**, **silent Google Drive mount**, **0600 `🤗 Model Hub`** |
 | **Agent Orchestration** | High-token timer polling & manual ETA guesses | **Long-poll `autoClaim`**, **2–4 GPU sharding**, **0-token Auto-ETA** (`tqdm` / steps / history) |
 
 ---
 
-## Core Capabilities (`v1.3.9`)
+## Core Capabilities (`v1.4.0`)
 
 <p align="center">
-  <img src="docs/images/features-bento.png" width="100%" alt="Colab GPU v1.3.9 six core feature pillars" />
+  <img src="docs/images/features-bento.png" width="100%" alt="Colab GPU v1.4.0 six core feature pillars" />
 </p>
 
 | Pillar | What You Get |
 | :--- | :--- |
 | **⚡ Public API (`v1beta`) Anti-Risk-Control Racer** | Parallel multi-account, multi-spec grabbing (`G4 96G > H100 > A100 80G > 40G > L4 > T4`) directly over official `colaboratory.googleapis.com/v1beta/runtimes` with `200s` LRO `:wait` polling, 30m-cached `/v1beta/runtimespecs` `(accelerator, shape)` preflight eligibility filtering, detached LRO orphan reaper + crash-safe `pendingOperations`, soft risk-control stepped backoff, `waitSec` long-polling + `autoClaim`, and 120s auto-renewed owner reservations. |
-| **🖥️ Native Exec & Google Drive** | Direct Jupyter WebSocket/HTTP execution (`colab_exec`, `colab_exec_logs`, `colab_files`, `colab_kernel`) + zero-token `colab-run.mjs` CLI, plus native `/content/drive` mounting (`colab_mount_drive`, per-account silent auto-mount, `login_hint` safety). |
-| **🤗 Zero-Leak Model Hub** | Dedicated **`🤗 Model Hub`** tab storing multiple named HuggingFace tokens in `hub-secrets.json` (`0600`) with online `whoami-v2` verification, `hf_transfer`, silent runtime injection, and full secret scrubbing. |
+| **🔄 Zero-Restart Hot-Swap & In-Plugin ToS** | Dual-role **Stdio Hot-Swap Supervisor** (`stdio-supervisor.ts`, `app_reload_server`) reloads global or workspace plugin updates in `~150ms` with zero Antigravity restart and zero GPU drops; built-in **free GCP ToS onboarding** (`AccountChooser` pinned email + one-click `app_account_bootstrap_quota`) activates `v1beta` right inside the panel with zero `gcloud` and no credit card. |
+| **🖥️ Native Exec, Drive & Zero-Leak Model Hub** | Direct Jupyter WebSocket/HTTP execution (`colab_exec`, `colab_exec_logs`, `colab_files`, `colab_kernel`) + zero-token `colab-run.mjs` CLI (native `System32\tar.exe` on Windows), native `/content/drive` mounting (`colab_mount_drive`, per-account silent auto-mount, `login_hint` safety), and **`🤗 Model Hub`** (`0600` `hub-secrets.json`, `whoami-v2`, `hf_transfer`, silent injection). |
 | **🛡️ Persistent Daemon, Watchdog & Idle-Quiet Refresh** | Detached `colab-run keepalive --daemon` survives IDE/MCP close with **43-minute single-card `GET /v1beta/{runtimeName}` fast token renewal** and **`sendKeepAlive` anti-false-kill `v1beta` + `/api/kernels` fallback**, paired with idle-guarded companion kernel pulses (`paused_idle` 5m backoff), Ghost GPU radar, persistent Snooze, and idle-quiet polling (5m UI idle-sleep, empty-pool quiet mode, `localOnly` overlays, 5m idle CCU TTL, 6h updater cache). |
-| **🌐 Multi-Exit Proxy & Auth** | `direct` / `single` / multi-node `pool` (**collision-free 1-IP-per-account `per_account`** with spare-node failover, `fastest`, `round_robin`), `v1beta/runtimes` proxy probe, exponential circuit breaker & credential redaction, isolated PKCE OAuth + **zero-`gcloud` free GCP Quota Project bootstrap**, automatic **`Pro+ / Pro / Free` tier detection via `/v1beta/subscription`**, in-place **Freeze / Unfreeze** (hidden from Agent `colab_status`), safe delete, and 90-day FIFO CU ledger. |
+| **🌐 Multi-Exit Proxy & Verified Tier Auth** | `direct` / `single` / multi-node `pool` (**collision-free 1-IP-per-account `per_account`** with spare-node failover, `fastest`, `round_robin`), `v1beta/runtimes` proxy probe, exponential circuit breaker & credential redaction, isolated PKCE OAuth + **Colab-only live `Pro+ / Pro / Free` tier badges (`/v1beta/subscription`)**, in-place **Freeze / Unfreeze** (hidden from Agent `colab_status`), safe delete, and 90-day FIFO CU ledger. |
 | **[📋 Multi-Card Leases & Auto-ETA](#task-pool)** | Cross-process OS `file-lock` with dual-ID (`endpoint` + `runtimeName`) persistence, atomic `1..4` GPU sharding, zero-token `task-ping.mjs` updates, and local **0-LLM-token Auto-ETA** calibrated from `tqdm` / Keras / `AGY_PROGRESS` logs, step durations, progress rate, and per-agent history. |
 
 <details>
 <summary><strong>📸 Real UI Preview: 🤗 Zero-Leak HuggingFace Model Hub</strong></summary>
 
 <p align="center">
-  <img src="docs/images/hub-dark.png" width="100%" alt="Colab GPU v1.3.9 Zero-Leak HuggingFace Model Hub" />
+  <img src="docs/images/hub-dark.png" width="100%" alt="Colab GPU v1.4.0 Zero-Leak HuggingFace Model Hub" />
 </p>
 
 </details>
@@ -91,7 +91,7 @@ Instead of leaving multi-hour Colab jobs running blind in a terminal—or burnin
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/tasks-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="docs/images/tasks-light.png" />
-  <img src="docs/images/tasks-dark.png" width="100%" alt="Colab GPU v1.3.9 Task Pool: Multi-Agent 2-GPU Sharding and Zero-Token Auto-ETA" />
+  <img src="docs/images/tasks-dark.png" width="100%" alt="Colab GPU v1.4.0 Task Pool: Multi-Agent 2-GPU Sharding and Zero-Token Auto-ETA" />
 </picture>
 
 <sub>Live Task Pool view (auto-adapts to dark/light mode): <code>agent-trainer</code> shards Qwen2.5-14B LoRA + vLLM eval across <code>G4 96G</code> &amp; <code>H100 80G</code> (<code>tqdm</code>-calibrated at 0 LLM tokens), <code>agent-vision</code> runs detached SDXL distillation on <code>L4</code> (step-calibrated ETA), and completed runs record calibration baselines.</sub>
@@ -108,12 +108,12 @@ Instead of leaving multi-hour Colab jobs running blind in a terminal—or burnin
 ## Architecture
 
 <p align="center">
-  <img src="docs/images/architecture.png" width="100%" alt="Colab GPU v1.3.9 Dual-Visibility MCP Architecture" />
+  <img src="docs/images/architecture.png" width="100%" alt="Colab GPU v1.4.0 Dual-Visibility MCP Architecture" />
 </p>
 
-**Strict Dual-Visibility Boundary (`18` Agent Tools vs. `34` App-Only UI Tools)**:
+**Strict Dual-Visibility Boundary (`18` Agent Tools vs. `35` App-Only UI Tools)**:
 - **Model-Visible (`colab_*`, 18 tools)**: `colab_open_panel`, `colab_status`, `colab_discover_ready_cards`, `colab_claim_card`, `colab_refresh_card_token`, `colab_release_card`, `colab_race_start`, `colab_race_status`, `colab_race_stop`, `colab_task_create`, `colab_task_update`, `colab_task_list`, `colab_task_remove`, `colab_exec`, `colab_exec_logs`, `colab_files`, `colab_kernel`, `colab_mount_drive`.
-- **App-Only UI (`app_*`, 34 tools, `visibility: ['app']`)**: Hidden from LLM context via `visibility: ['app']` on MCP-App hosts and capability-negotiated pre-connect disabling on standard MCP hosts — covers OAuth, credential freeze/delete, proxy pool probes, balance batches, keep-alive toggles, Drive OAuth UI, `🤗 Model Hub` vault (`app_hub_*`), SHA-256 verified self-updates (`app_check_update` / `app_apply_update`), and zero-restart worker hot-reload (`app_reload_server`).
+- **App-Only UI (`app_*`, 35 tools, `visibility: ['app']`)**: Hidden from LLM context via `visibility: ['app']` on MCP-App hosts and capability-negotiated pre-connect disabling on standard MCP hosts — covers OAuth, in-plugin one-click free GCP ToS onboarding (`app_account_bootstrap_quota`), credential freeze/delete, proxy pool probes, balance batches, keep-alive toggles, Drive OAuth UI, `🤗 Model Hub` vault (`app_hub_*`), SHA-256 verified self-updates (`app_check_update` / `app_apply_update`), and zero-restart worker hot-reload (`app_reload_server`).
 
 <details>
 <summary><strong>Technical Deep Dive (Public API v1beta, Zero-Restart Hot-Swap Supervisor, Concurrency, Daemon Keep-Alive, Idle-Quiet Refresh, Auto-ETA, Security)</strong></summary>
@@ -138,7 +138,7 @@ Instead of leaving multi-hour Colab jobs running blind in a terminal—or burnin
 
 ### Option A: Portable Release Bundle (Recommended · Zero `npm install`)
 
-1. Download **`agy-colab-v1.3.9.zip`** (Windows) or **`agy-colab-v1.3.9.tar.gz`** (macOS / Linux) from [**GitHub Releases**](https://github.com/Gruu6y/Colab-GPU/releases/latest).
+1. Download **`agy-colab-v1.4.0.zip`** (Windows) or **`agy-colab-v1.4.0.tar.gz`** (macOS / Linux) from [**GitHub Releases**](https://github.com/Gruu6y/Colab-GPU/releases/latest).
 2. Extract and run inside the `agy-colab/` folder:
    ```bash
    node install-portable.mjs
@@ -162,7 +162,7 @@ Colab GPU uses a **single-source architecture**: `~/.gemini/config/plugins/agy-c
 
 - **Zero-impact Antigravity default**: Running `node scripts/install-plugin.mjs` or `node install-portable.mjs` without `--harness` installs **only** for Antigravity and never touches `~/.codex` or `~/.dsh`.
 - **Single-source upgrades**: Upgrading `~/.gemini/config/plugins/agy-colab` (via `update-plugin.mjs` or the UI updater) updates every registered harness at once with zero file duplication.
-- **Capability-Negotiated Zero Context Bloat**: During MCP `initialize`, standard MCP hosts automatically receive only the `18` `colab_*` agent tools while all `34` `app_*` UI tools stay disabled from `tools/list`, with zero impact on Antigravity's native `ui://` Sidecar.
+- **Capability-Negotiated Zero Context Bloat**: During MCP `initialize`, standard MCP hosts automatically receive only the `18` `colab_*` agent tools while all `35` `app_*` UI tools stay disabled from `tools/list`, with zero impact on Antigravity's native `ui://` Sidecar.
 - **Standalone Local Web Console**: In non-MCP-App hosts, `colab_open_panel` automatically opens an authenticated `127.0.0.1` Web Console; for headless/SSH setups, launch it with `node dist/colab-run.mjs ui` and local port forwarding.
 
 ```bash
@@ -207,7 +207,7 @@ Zero code changes are required — after installing the canonical bundle (`node 
 
 The bundled [`skills/colab-agent-workflow/SKILL.md`](./skills/colab-agent-workflow/SKILL.md) enforces a zero-waste protocol:
 
-0. **Pre-Flight Version Alignment & Incremental Iteration (`#32`)**: Read the SSOT-locked installed `agy-colab` version directly from `SKILL.md` (zero server/`colab_status` plumbing; plugin updates remain strictly manual user actions) and check it against the workspace's `# agy-colab-workflow: v1.3.9` baseline stamp & Version Capability Evolution Matrix — strictly preserving the user's established tech stack and confirming minimal incremental workflow upgrades before iterating.
+0. **Pre-Flight Version Alignment & Incremental Iteration (`#32`)**: Read the SSOT-locked installed `agy-colab` version directly from `SKILL.md` (zero server/`colab_status` plumbing; plugin updates remain strictly manual user actions) and check it against the workspace's `# agy-colab-workflow: v1.4.0` baseline stamp & Version Capability Evolution Matrix — strictly preserving the user's established tech stack and confirming minimal incremental workflow upgrades before iterating.
 1. **Inspect & Claim**: Call `colab_status` → claim matching `[READY]` cards directly via `colab_claim_card` (`1..4` cards in one atomic call).
 2. **Long-Poll Race (If Needed)**: Confirm GPU specs, CU cost, and Drive needs with the user in one turn → `colab_race_start` (`owner`, `userConfirmed: true`, `waitSec: 45`, `autoClaim: true`). No timer/sleep polling.
 3. **Register & Execute**: Create a Task Pool card (`colab_task_create` with positive ETA) → run Python/shell/files via `colab_exec` / `colab_files` / `colab_mount_drive` or zero-token `dist/colab-run.mjs` (`exec`, `logs --follow --task-id`, `upload --tar`, `hf-pull`, `drive-mount`, `keepalive`).
@@ -221,7 +221,7 @@ The bundled [`skills/colab-agent-workflow/SKILL.md`](./skills/colab-agent-workfl
 - **Can the LLM ever read my HuggingFace tokens or proxy passwords?**
   No. HF tokens stay in `${PLUGIN_DATA}/hub-secrets.json` (`0600`) behind app-only `app_hub_*` tools, and all secrets/proxy credentials are scrubbed from every MCP and CLI output.
 - **Do I need `gcloud` or my own Google Cloud OAuth project?**
-  No — Google's public installed desktop PKCE OAuth works out of the box (optional `AGY_COLAB_OAUTH_CLIENT_ID` / `_SECRET` env overrides supported), and `v1.3.8` automatically discovers or creates a free GCP Quota Project (`agy-colab-api-*` → `colab-cli-public-api-*` → `Default Gemini Project` + `gen-lang-client-*`) and enables `colaboratory.googleapis.com` via REST without ever touching custom/paid GCP projects or frozen accounts.
+  No — Google's public installed desktop PKCE OAuth works out of the box (optional `AGY_COLAB_OAUTH_CLIENT_ID` / `_SECRET` env overrides supported), and `v1.4.0` automatically discovers or creates a free GCP Quota Project (`agy-colab-api-*` → `colab-cli-public-api-*` → `Default Gemini Project` + `gen-lang-client-*`) and enables `colaboratory.googleapis.com` via REST without ever touching custom/paid GCP projects or frozen accounts. If a brand-new Google account has never accepted Google Cloud's free Terms of Service (`TOS_NOT_ACCEPTED`), the plugin opens a pinned-email consent link right inside the panel and finishes initialization in one click (no credit card or billing required).
 - **Will updating the plugin wipe my accounts, leases, or tasks?**
   No — all state lives in Antigravity's separate `${PLUGIN_DATA}` directory, untouched by upgrades.
 - **Does keep-alive stop if I close Antigravity or restart MCP?**
@@ -259,7 +259,7 @@ Colab-GPU/
 │   │   ├── state/                        # file-lock, store, task-eta, balance-ledger, dashboard-cache, legacy-sync
 │   │   ├── ui/                           # loopback-server.ts & loopback-client.ts (127.0.0.1 web console)
 │   │   ├── updater/                      # SHA-256 verified GitHub Release updater
-│   │   └── tools/                        # agent-tools.ts (18 colab_*), app-tools.ts (34 app_*), dashboard.ts, adopt.ts
+│   │   └── tools/                        # agent-tools.ts (18 colab_*), app-tools.ts (35 app_*), dashboard.ts, adopt.ts
 │   └── ui/                               # React 19 single-file MCP App console
 └── tests/                                # 21 domain & architectural gate suites (node:test)
 ```
@@ -280,7 +280,7 @@ Colab-GPU/
   author  = {Gruu6y},
   title   = {{Colab GPU (agy-colab): Direct Google Colab GPU Orchestrator, Multi-Exit Proxy Pool & Agent Task Cockpit}},
   year    = {2026},
-  version = {1.3.9},
+  version = {1.4.0},
   license = {GPL-3.0-only},
   url     = {https://github.com/Gruu6y/Colab-GPU}
 }

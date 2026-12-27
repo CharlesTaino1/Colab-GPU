@@ -1649,6 +1649,55 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const handleBootstrapAccountQuota = useCallback(
+    async (accountId: string) => {
+      recordInteraction();
+      if (!hostConnectedRef.current) {
+        const msg = getDisconnectedActionMsg();
+        showToast(msg);
+        return { accountId, status: 'error' as const, error: msg };
+      }
+      const target = dashboardRef.current.accounts.find((a) => a.id === accountId);
+      const targetLabel = target?.label || accountId;
+      const targetEmail = target?.email || '';
+      setAccountActionBusyId(accountId);
+      try {
+        const res = await mcpClient.bootstrapAccountQuota(accountId, true);
+        if (res.status === 'ready') {
+          showToast(
+            pick(
+              `已为 ${targetLabel} 启用官方 v1beta 免费配额项目${res.quotaProjectId ? ` (${res.quotaProjectId})` : ''}`,
+              `Enabled free v1beta quota project for ${targetLabel}${res.quotaProjectId ? ` (${res.quotaProjectId})` : ''}`
+            )
+          );
+          void fetchLive({ force: true });
+        } else if (res.status === 'tos_required') {
+          showToast(
+            pick(
+              `暂未检测到 ${targetEmail || targetLabel} 的条款同意，请确认浏览器已点「同意并继续」后重试`,
+              `GCP Terms not detected yet for ${targetEmail || targetLabel}; confirm "Agree and Continue" in browser and retry`
+            )
+          );
+        } else {
+          showToast(
+            pick(
+              `配额项目初始化失败: ${res.error || '未知错误'}`,
+              `Quota bootstrap failed: ${res.error || 'unknown error'}`
+            )
+          );
+        }
+        return res;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(pick(`配额项目初始化失败: ${msg}`, `Quota bootstrap failed: ${msg}`));
+        return { accountId, status: 'error' as const, error: msg };
+      } finally {
+        setAccountActionBusyId(null);
+      }
+    },
+    [fetchLive, getDisconnectedActionMsg, pick, recordInteraction, showToast]
+  );
+
   const handleRemoveAccount = useCallback(
     async (accountId: string, force = false) => {
       recordInteraction();
@@ -2528,6 +2577,7 @@ export const App: React.FC = () => {
               onUpdateAccountNote={handleUpdateAccountNote}
               onToggleFreezeAccount={handleQuickToggleFreezeFromStrip}
               onRequestDeleteAccount={handleRequestDeleteFromStrip}
+              onBootstrapAccountQuota={handleBootstrapAccountQuota}
               onRefresh={handleRefresh}
             />
           </div>
@@ -2760,6 +2810,7 @@ export const App: React.FC = () => {
           onToggleAutoMountDrive={handleToggleAccountAutoMountDrive}
           onToggleFreezeAccount={handleToggleFreezeAccount}
           onRemoveAccount={handleRemoveAccount}
+          onBootstrapAccountQuota={handleBootstrapAccountQuota}
           onAccountAdded={handleAccountAdded}
         />
       )}

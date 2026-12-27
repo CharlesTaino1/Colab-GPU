@@ -2035,6 +2035,62 @@ button {
   color: var(--text-1);
 }
 
+.acct-tos-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  background: var(--st-run-bg);
+}
+
+.acct-tos-text {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-1);
+}
+
+.acct-tos-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.acct-tos-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: var(--st-run-bg);
+}
+
+.acct-tos-panel-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.acct-tos-panel-desc {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.acct-tos-retry-hint {
+  font-size: 11.5px;
+  line-height: 1.45;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: var(--st-crit-bg);
+  color: var(--text-1);
+}
+
 .proxy-master-row {
   display: flex;
   align-items: center;

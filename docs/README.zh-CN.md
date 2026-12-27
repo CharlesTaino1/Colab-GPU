@@ -4,7 +4,7 @@
 
 # Colab GPU · Antigravity Colab 算力驾驶舱
 
-**官方 Colab Public API（`v1beta`）并发抢卡引擎 · 零 `gcloud` PKCE 鉴权 · 原生数据面执行与 Drive 挂载 · 零 Token 任务池**
+**官方 Colab Public API（`v1beta`）并发抢卡 · 零 `gcloud` 与内置条款闭环 · 零重启热切换 · 原生执行与零 Token 任务池**
 
 [English](../README.md) | **简体中文 (当前)**
 
@@ -12,10 +12,10 @@
 
 <p>
   <a href="https://github.com/Gruu6y/Colab-GPU/releases"><img src="https://img.shields.io/github/v/release/Gruu6y/Colab-GPU?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Version-1.3.9-0f172a?style=flat-square" alt="Version 1.3.9" />
+  <img src="https://img.shields.io/badge/Version-1.4.0-0f172a?style=flat-square" alt="Version 1.4.0" />
   <img src="https://img.shields.io/badge/抢卡速度-亚秒级%20API%20并发-ef4444?style=flat-square" alt="亚秒级 API 并发抢卡" />
   <img src="https://img.shields.io/badge/Protocol-Colab%20Public%20API%20(v1beta)%20%2B%20OAuth2%20PKCE-f59e0b?style=flat-square" alt="Colab Public API (v1beta) + OAuth2 PKCE" />
-  <img src="https://img.shields.io/badge/GCP%20配额-零%20gcloud%20免费自动引导-0ea5e9?style=flat-square" alt="零 gcloud 免费 GCP 配额自动引导" />
+  <img src="https://img.shields.io/badge/GCP%20配额-零%20gcloud%20%2B%20内置条款引导-0ea5e9?style=flat-square" alt="零 gcloud 与内置免费条款引导" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Node-%3E%3D22.0.0-16a34a?style=flat-square" alt="Node >= 22" />
   <a href="https://github.com/Gruu6y/Colab-GPU/actions"><img src="https://img.shields.io/github/actions/workflow/status/Gruu6y/Colab-GPU/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
@@ -26,16 +26,16 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/hero-dark-zh.png" />
   <source media="(prefers-color-scheme: light)" srcset="./images/hero-light-zh.png" />
-  <img src="./images/hero-dark-zh.png" width="100%" alt="Colab GPU v1.3.9 中文控制台面板实机截图" />
+  <img src="./images/hero-dark-zh.png" width="100%" alt="Colab GPU v1.4.0 中文控制台面板实机截图" />
 </picture>
 
-<sub>基于编译产物 <code>dist/ui/index.html</code> 渲染的深/浅双色实机截图，采用虚构 <code>@example.com</code> 账号（不含任何真实凭据或工作区）——展示 <code>/v1beta/subscription</code> 自动检测的 <code>Pro+ / Pro</code> 订阅等级徽章、<code>(accelerator, shape)</code> 规格资格过滤与 <code>v1beta/runtimes</code> 并发抢卡。右上角支持 <code>EN / 中文</code> 实时切换。</sub>
+<sub>基于 <code>v1.4.0</code> 编译产物 <code>dist/ui/index.html</code> 渲染的深/浅双色实机截图，采用虚构 <code>@example.com</code> 账号（不含任何真实凭据或工作区）——展示 <code>/v1beta/subscription</code> 实时检测的 <code>Pro+ / Pro</code> 订阅徽章、行内一键免费 GCP 条款激活（<code>📜 需同意条款</code> → <code>我已同意，初始化</code>）、<code>(accelerator, shape)</code> 规格资格过滤与 <code>v1beta/runtimes</code> 并发抢卡。右上角支持 <code>EN / 中文</code> 实时切换。</sub>
 
 </div>
 
 > **免责声明与宿主范围**：独立开源项目（`GPL-3.0-only`），**与 Google LLC 无任何隶属或官方背书关系**。原生支持 **Google Antigravity**（`ui://` Sidecar），提供 **Codex** 与 **DeepSeek Harness** 一键单源 `--harness` 注册，并**零代码改动兼容 Claude Code、Cursor、Windsurf、Gemini CLI、Cline、Zed 等任意标准 MCP 客户端** —— 如需为其他宿主增加一键 `--harness` 预设，欢迎**[提交 Harness 预设需求 Issue](https://github.com/Gruu6y/Colab-GPU/issues/new?template=harness_request.yml)**！
 
-> **`v1.3.9` 零重启热切换与 Colab Public API（`v1beta`）增强版**：在 `v1.3.8` 全量迁移官方 Colab Public API（`colaboratory.googleapis.com/v1beta/runtimes`）的基础上，新增 **零重启 MCP Stdio 热切换守护（`stdio-supervisor.ts`、`app_reload_server`）** 实现约 150ms 原地升级不重启 Antigravity、不掉在用 GPU；严格**仅展示 Colab `/v1beta/subscription` 返回的真实订阅等级徽章**（`Pro+ / Pro / Free`）；修复 **Windows Git Bash 下原生 `System32\tar.exe` 路径解析**，并升级核心 SDK 与 HTTP 依赖（`@modelcontextprotocol/sdk 1.32.3`、`undici 7.30.5`）。
+> **`v1.4.0` 官方 Colab Public API（`v1beta`）正式毕业版**：完成官方 Google Colab Public API（`colaboratory.googleapis.com/v1beta/runtimes`）端到端正式演进，新增 **插件内一次性免费 GCP 服务条款（`TOS_NOT_ACCEPTED`）引导与一键初始化**（邮箱锁定 `AccountChooser` 链接 + 登录第 2 步 / 账号条 / 账号管理一键 `app_account_bootstrap_quota`，零 `gcloud`、不绑卡不扣费）、**零重启 MCP Stdio 热切换守护**（`~150ms` 原地升级不重启 Antigravity、不掉在用 GPU）、**Colab 真实 `/v1beta/subscription` 订阅徽章**（`Pro+ / Pro / Free`）、**Windows 原生 `System32\tar.exe` 解析**，并全面焕新 `v1.4.0` 双语 2x Retina 实机截图与架构配图。
 
 ---
 
@@ -43,37 +43,37 @@
 
 在真实多卡与 AI-Agent 场景下，`colab-cli` 和网页脚本痛点明显：单号串行抢不到稀缺 `G4 96G` / `H100` / `A100 80G`、暗降 `40G` 浑然不觉、关掉窗口即断连且无防空烧护栏。**Colab GPU (`agy-colab`)** 基于 Node + `undici` 直连官方 Google Colab Public API（`v1beta`）与 Jupyter WebSocket，零浏览器开销。
 
-| 对比维度 | `colab-cli` / 网页脚本 | Colab GPU (`v1.3.9`) |
+| 对比维度 | `colab-cli` / 网页脚本 | Colab GPU (`v1.4.0`) |
 | :--- | :--- | :--- |
 | **抢卡速度** | 单账号串行重试或脆弱 DOM 轮询 | **官方 Colab Public API（`v1beta/runtimes`）** `200s` LRO `:wait` 并发抢卡 + `(accelerator, shape)` `/v1beta/runtimespecs` 资格预检 + 快拒软风控退避 + `AIMD 429` |
 | **显存与超抢防线** | 照单全收隐式 `A100 40G` 降级，易留孤儿卡 | **实测 VRAM 拒收降级** + **脱离式 LRO 孤儿清道夫** + 崩溃安全 `pendingOperations` + 存量基线 diff `stopAndVerify` 自动清尾 |
-| **账号与代理池** | 脆弱 Cookie 或单一全局代理 | **隔离 PKCE OAuth** + **零 `gcloud` 免费 GCP 配额项目自动引导** + **`/v1beta/subscription` 自动识别 `Pro+ / Pro / Free`** + **无碰撞 1-IP-1-账号 `per_account`** 熔断 |
-| **保活与防空烧** | 关 IDE 即断保活，无空烧与幽灵卡告警 | **脱离后台常驻保活守护** + **43 分钟单卡 `GET /v1beta/{runtimeName}` 快速续期** + **`v1beta` + `/api/kernels` 防误杀保活兜底** + **多信号防空烧雷达** |
+| **账号、条款与代理池** | 脆弱 Cookie、手工配 `gcloud` 或单一代理 | **隔离 PKCE OAuth** + **零 `gcloud` 免费引导与内置一键条款激活** + **Colab 真实 `Pro+ / Pro / Free` 徽章** + **无碰撞 1-IP-1-账号 `per_account`** 熔断 |
+| **保活与无感升级** | 关 IDE 即断保活，更新需重启丢卡 | **脱离后台常驻保活守护** + **43 分钟单卡 `v1beta` 快速续期** + **防误杀兜底** + **~150ms 零重启 MCP Stdio 热切换** |
 | **执行、Drive 与权重** | 依赖外部 CLI，聊天易泄露明文 `HF_TOKEN` | **原生 `colab_exec` / `colab-run.mjs`**、**静默挂 Google Drive**、**0600 `🤗 模型凭据`** |
 | **Agent 编排效率** | 高耗 Token 定时轮询与人工盲猜 ETA | **服务端长轮询 `autoClaim`**、**2–4 卡分片**、**0 Token 自动 ETA**（`tqdm`/步骤/历史） |
 
 ---
 
-## 六大核心能力（`v1.3.9`）
+## 六大核心能力（`v1.4.0`）
 
 <p align="center">
-  <img src="./images/features-bento-zh.png" width="100%" alt="Colab GPU v1.3.9 六大核心能力矩阵" />
+  <img src="./images/features-bento-zh.png" width="100%" alt="Colab GPU v1.4.0 六大核心能力矩阵" />
 </p>
 
 | 核心模块 | 解决的问题与关键特性 |
 | :--- | :--- |
 | **⚡ Public API（`v1beta`）反风控抢卡引擎** | 直连官方 `colaboratory.googleapis.com/v1beta/runtimes` 多账号多阶梯并行抢占（`G4 96G > H100 > A100 80G > 40G > L4 > T4`），支持 `200s` LRO `:wait` 轮询、30 分钟缓存 `/v1beta/runtimespecs` `(accelerator, shape)` 资格预检过滤、脱离式 LRO 孤儿清道夫与崩溃安全 `pendingOperations`、快拒软风控退避、`waitSec` 长轮询 + `autoClaim` 与 120s 多卡预留自动续期。 |
-| **🖥️ 原生数据面执行 & Drive** | 直连 Jupyter WebSocket/HTTP（`colab_exec`、`colab_exec_logs`、`colab_files`、`colab_kernel`）与零 Token `colab-run.mjs` CLI；支持原生 `/content/drive` 挂载（`colab_mount_drive`、账号级开卡静默自动挂载与 `login_hint` 防串号）。 |
-| **🤗 零泄漏模型凭据库** | 独立 **`🤗 模型凭据`** 页面将多份命名 HF Token 隔离存于 `hub-secrets.json`（`0600`），支持 `whoami-v2` 校验、`hf_transfer`、远端静默注入与全链路脱敏。 |
+| **🔄 零重启热切换 & 内置条款闭环** | 双角色 **Stdio 热切换守护（`stdio-supervisor.ts`、`app_reload_server`）** 实现约 `150ms` 原地升级全局/工作区插件，不重启 Antigravity、不掉在用 GPU；内置 **免费 GCP 条款闭环引导**（邮箱锁定 `AccountChooser` + 一键 `app_account_bootstrap_quota`），零 `gcloud`、不绑卡不扣费即可激活 `v1beta`。 |
+| **🖥️ 原生执行、Drive & 零泄漏凭据库** | 直连 Jupyter WebSocket/HTTP（`colab_exec`、`colab_exec_logs`、`colab_files`、`colab_kernel`）与零 Token `colab-run.mjs` CLI（Windows 原生 `System32\tar.exe`），原生 `/content/drive` 挂载（`colab_mount_drive`、账号级开卡静默自动挂载与 `login_hint` 防串号），以及 **`🤗 模型凭据`**（`0600` `hub-secrets.json`、`whoami-v2`、`hf_transfer`、静默注入）。 |
 | **🛡️ 常驻保活、防空烧与静默刷新** | 脱离主进程的 `colab-run keepalive --daemon` 在关闭 IDE/重启 MCP 后继续执行 **43 分钟单卡 `GET /v1beta/{runtimeName}` 快速 `proxyToken` 续期** 与 **`sendKeepAlive` 防误杀 `v1beta` + `/api/kernels` 兜底核验**；配合空闲守卫伴生内核心跳（`paused_idle` 5 分钟退避）、幽灵卡监测、持久化静音（Snooze）与静默空闲出站优化（5 分钟 UI 空闲休眠、空池静默轮询、`localOnly` 本地叠加、5 分钟空闲 CCU 缓存与 6 小时更新缓存）。 |
-| **🌐 多出口代理池 & 账号管控** | `direct` / `single` / 多节点 `pool`（**无碰撞 1-IP-1-账号 `per_account`** 含备用节点优先故障转移、`fastest`、`round_robin`），支持 `v1beta/runtimes` 代理探针、指数熔断与账密脱敏；隔离 PKCE OAuth + **零 `gcloud` 免费 GCP 配额项目自动引导**、**`/v1beta/subscription` 自动识别 `Pro+ / Pro / Free` 等级徽章**、原地 **冻结 / 解冻**（冻结账号自动对 Agent 隐藏）、安全删号与 90 天 FIFO 算力账本。 |
+| **🌐 多出口代理池 & 真实订阅管控** | `direct` / `single` / 多节点 `pool`（**无碰撞 1-IP-1-账号 `per_account`** 含备用节点优先故障转移、`fastest`、`round_robin`），支持 `v1beta/runtimes` 代理探针、指数熔断与账密脱敏；隔离 PKCE OAuth + **仅展示 Colab `/v1beta/subscription` 返回的真实 `Pro+ / Pro / Free` 等级徽章**、原地 **冻结 / 解冻**（冻结账号自动对 Agent 隐藏）、安全删号与 90 天 FIFO 算力账本。 |
 | **[📋 多卡分片租约 & 零 Token ETA](#task-pool)** | 跨进程 OS `file-lock` 与双 ID（`endpoint` + `runtimeName`）持久化、单会话 `1..4` 卡原子分片认领、零 Token `task-ping.mjs` 进度上报，以及基于 `tqdm`/Keras/`AGY_PROGRESS` 日志、步骤实测与历史校准的本地 **0 Token 自动 ETA**。 |
 
 <details>
 <summary><strong>📸 实机界面预览：🤗 零泄漏 HuggingFace 模型凭据库</strong></summary>
 
 <p align="center">
-  <img src="./images/hub-dark-zh.png" width="100%" alt="Colab GPU v1.3.9 零泄漏 HuggingFace 模型凭据库" />
+  <img src="./images/hub-dark-zh.png" width="100%" alt="Colab GPU v1.4.0 零泄漏 HuggingFace 模型凭据库" />
 </p>
 
 </details>
@@ -91,7 +91,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/tasks-dark-zh.png" />
   <source media="(prefers-color-scheme: light)" srcset="./images/tasks-light-zh.png" />
-  <img src="./images/tasks-dark-zh.png" width="100%" alt="Colab GPU v1.3.9 任务池：多 Agent 双卡分片与零 Token 自动校准 ETA" />
+  <img src="./images/tasks-dark-zh.png" width="100%" alt="Colab GPU v1.4.0 任务池：多 Agent 双卡分片与零 Token 自动校准 ETA" />
 </picture>
 
 <sub>任务池实机截图（自动适配深/浅色主题）：<code>agent-trainer</code> 将 Qwen2.5-14B 微调与 vLLM 评测分片调度至 <code>G4 96G</code> 与 <code>H100 80G</code>（经 <code>tqdm</code> 信号 0 Token 实时校准 ETA），<code>agent-vision</code> 在 <code>L4</code> 上独立运行后台 SDXL 蒸馏（步骤实测校准 ETA），已完成任务自动沉淀历史校准基线。</sub>
@@ -108,12 +108,12 @@
 ## 架构设计
 
 <p align="center">
-  <img src="./images/architecture-zh.png" width="100%" alt="Colab GPU v1.3.9 双可见性 MCP 架构图" />
+  <img src="./images/architecture-zh.png" width="100%" alt="Colab GPU v1.4.0 双可见性 MCP 架构图" />
 </p>
 
-**严格的双可见性权限隔离（`18` 个模型可见工具 vs. `34` 个仅面板可见工具）**：
+**严格的双可见性权限隔离（`18` 个模型可见工具 vs. `35` 个仅面板可见工具）**：
 - **模型可见（`colab_*`，18 个）**：`colab_open_panel`、`colab_status`、`colab_discover_ready_cards`、`colab_claim_card`、`colab_refresh_card_token`、`colab_release_card`、`colab_race_start`、`colab_race_status`、`colab_race_stop`、`colab_task_create`、`colab_task_update`、`colab_task_list`、`colab_task_remove`、`colab_exec`、`colab_exec_logs`、`colab_files`、`colab_kernel`、`colab_mount_drive`。
-- **仅前端 UI 可见（`app_*`，34 个，`visibility: ['app']`）**：在 MCP-App 宿主上通过 `visibility: ['app']` 隔离、在标准 MCP 宿主上通过能力协商默认隐藏，完全不占用 LLM 上下文，涵盖 OAuth 授权、凭据冻结/删除、代理池测速、算力批次登记、保活开关、Drive 授权弹窗、`🤗 模型凭据` 保险库（`app_hub_*`）、SHA-256 校验自更新（`app_check_update` / `app_apply_update`）以及零重启服务端热切换（`app_reload_server`）。
+- **仅前端 UI 可见（`app_*`，35 个，`visibility: ['app']`）**：在 MCP-App 宿主上通过 `visibility: ['app']` 隔离、在标准 MCP 宿主上通过能力协商默认隐藏，完全不占用 LLM 上下文，涵盖 OAuth 授权、内置一次性免费 GCP 条款引导与初始化（`app_account_bootstrap_quota`）、凭据冻结/删除、代理池测速、算力批次登记、保活开关、Drive 授权弹窗、`🤗 模型凭据` 保险库（`app_hub_*`）、SHA-256 校验自更新（`app_check_update` / `app_apply_update`）以及零重启服务端热切换（`app_reload_server`）。
 
 <details>
 <summary><strong>技术深潜（Public API v1beta、零重启热切换守护、跨进程锁、常驻守护、静默刷新、零 Token ETA、安全边界）</strong></summary>
@@ -138,7 +138,7 @@
 
 ### 方式 A：下载便携发布包（推荐 · 免 `npm install`）
 
-1. 前往 [**GitHub Releases**](https://github.com/Gruu6y/Colab-GPU/releases/latest) 下载 **`agy-colab-v1.3.9.zip`**（Windows）或 **`agy-colab-v1.3.9.tar.gz`**（macOS / Linux）。
+1. 前往 [**GitHub Releases**](https://github.com/Gruu6y/Colab-GPU/releases/latest) 下载 **`agy-colab-v1.4.0.zip`**（Windows）或 **`agy-colab-v1.4.0.tar.gz`**（macOS / Linux）。
 2. 解压后进入 `agy-colab/` 执行：
    ```bash
    node install-portable.mjs
@@ -162,7 +162,7 @@ Colab GPU 采用**单源零冗余架构**：`~/.gemini/config/plugins/agy-colab`
 
 - **Antigravity 零影响默认行为**：不传 `--harness` 时，`node scripts/install-plugin.mjs` 与 `node install-portable.mjs` **仅**安装到 Antigravity，完全不触碰 `~/.codex` 或 `~/.dsh`。
 - **单源一次升级、多宿主同步生效**：通过面板更新或 `update-plugin.mjs` 更新 `~/.gemini/config/plugins/agy-colab` 后，所有已注册宿主自动同步最新版本，无重复拷贝。
-- **协议能力协商与零上下文污染**：MCP `initialize` 握手时，未声明 `io.modelcontextprotocol/ui` 的标准 MCP 宿主只会收到 `18` 个 `colab_*` Agent 工具，全部 `34` 个 `app_*` 前端工具保持禁用不暴露于 `tools/list`，同时完全不影响 Antigravity 原生 `ui://` Sidecar。
+- **协议能力协商与零上下文污染**：MCP `initialize` 握手时，未声明 `io.modelcontextprotocol/ui` 的标准 MCP 宿主只会收到 `18` 个 `colab_*` Agent 工具，全部 `35` 个 `app_*` 前端工具保持禁用不暴露于 `tools/list`，同时完全不影响 Antigravity 原生 `ui://` Sidecar。
 - **独立宿主本地 Web 控制台**：在非 MCP-App 宿主中调用 `colab_open_panel` 会自动打开本机 `127.0.0.1` 鉴权 Web 控制台；无头或 SSH 环境可运行 `node dist/colab-run.mjs ui` 并配合本地端口转发访问。
 
 ```bash
@@ -207,7 +207,7 @@ node dist/colab-run.mjs ui
 
 内置 [`skills/colab-agent-workflow/SKILL.md`](../skills/colab-agent-workflow/SKILL.md) 规范，约束零浪费安全用卡：
 
-0. **前置版本对齐与存量工作流增量迭代（`#32`）**：直接从 `SKILL.md` 读取受 SSOT 锁定的已安装 `agy-colab` 版本（零服务端/`colab_status` 侵入，保持用户手动更新插件模型），对照项目工作区的 `# agy-colab-workflow: v1.3.9` 基线标记与版本能力演进矩阵，严格保留用户既有技术栈，先与用户确认再做最小增量工作流升级。
+0. **前置版本对齐与存量工作流增量迭代（`#32`）**：直接从 `SKILL.md` 读取受 SSOT 锁定的已安装 `agy-colab` 版本（零服务端/`colab_status` 侵入，保持用户手动更新插件模型），对照项目工作区的 `# agy-colab-workflow: v1.4.0` 基线标记与版本能力演进矩阵，严格保留用户既有技术栈，先与用户确认再做最小增量工作流升级。
 1. **查卡与直接认领**：调用 `colab_status` → 有匹配 `[READY]` 卡直接 `colab_claim_card`（单次可原子认领 `1..4` 张）。
 2. **确认后长轮询抢卡**：一次对话向用户确认规格、烧费与是否挂载 Drive → `colab_race_start`（`owner`、`userConfirmed: true`、`waitSec: 45`、`autoClaim: true`），严禁定时器/sleep 轮询。
 3. **登记任务并直连执行**：`colab_task_create` 上报正数 ETA → 通过 `colab_exec` / `colab_files` / `colab_mount_drive` 或零 Token `dist/colab-run.mjs`（`exec`、`logs --follow --task-id`、`upload --tar`、`hf-pull`、`drive-mount`、`keepalive`）驱动计算。
@@ -221,7 +221,7 @@ node dist/colab-run.mjs ui
 - **HuggingFace Token 和代理账密会泄露给大模型吗？**
   不会。HF Token 仅存于 `${PLUGIN_DATA}/hub-secrets.json`（`0600`），仅由 `app_hub_*` 前端工具管理；所有 MCP 与 CLI 输出均全量脱敏。
 - **需要安装 `gcloud` 或自己去 Google Cloud Console 申请 OAuth 吗？**
-  不需要，内置桌面端 PKCE OAuth 开箱即用（也支持 `AGY_COLAB_OAUTH_CLIENT_ID` / `_SECRET` 环境变量覆盖）；`v1.3.8` 还支持零 `gcloud` 自动发现/创建免费 GCP 配额项目（`agy-colab-api-*` → `colab-cli-public-api-*` → `Default Gemini Project` + `gen-lang-client-*`）并自动启用 `colaboratory.googleapis.com`，绝不触碰自定义/付费项目或冻结账号。
+  不需要，内置桌面端 PKCE OAuth 开箱即用（也支持 `AGY_COLAB_OAUTH_CLIENT_ID` / `_SECRET` 环境变量覆盖）；`v1.4.0` 还支持零 `gcloud` 自动发现/创建免费 GCP 配额项目（`agy-colab-api-*` → `colab-cli-public-api-*` → `Default Gemini Project` + `gen-lang-client-*`）并自动启用 `colaboratory.googleapis.com`，绝不触碰自定义/付费项目或冻结账号。如果全新 Google 账号从未同意过免费 Google Cloud 服务条款（`TOS_NOT_ACCEPTED`），面板会直接提供锁定邮箱的同意链接与一键初始化按钮（不绑卡、不扣费）。
 - **更新或重载插件会丢失已有账号、卡位或任务吗？**
   不会，所有运行数据隔离保存在 `${PLUGIN_DATA}` 中，升级仅更新插件代码目录。
 - **关闭 Antigravity 或重启 MCP 后，保活会断吗？**
@@ -259,7 +259,7 @@ Colab-GPU/
 │   │   ├── state/                        # file-lock, store, task-eta, balance-ledger, dashboard-cache, legacy-sync
 │   │   ├── ui/                           # loopback-server.ts 与 loopback-client.ts（127.0.0.1 Web 控制台）
 │   │   ├── updater/                      # SHA-256 校验 GitHub Release 自更新器
-│   │   └── tools/                        # agent-tools.ts (18 colab_*), app-tools.ts (34 app_*), dashboard.ts, adopt.ts
+│   │   └── tools/                        # agent-tools.ts (18 colab_*), app-tools.ts (35 app_*), dashboard.ts, adopt.ts
 │   └── ui/                               # React 19 单文件 MCP App 控制台面板
 └── tests/                                # 21 套领域单测与架构门禁套件（node:test）
 ```

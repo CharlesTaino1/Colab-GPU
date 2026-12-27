@@ -1,5 +1,6 @@
 import type { ColabApiClient, CcuInfo, ListedAssignment } from '../colab/api.js';
 import type { AuthManager } from '../colab/auth.js';
+import { buildGcpTosConsentUrl, isTosNotAcceptedError } from '../colab/quota-project.js';
 import {
   resolveEffectiveKeepAlive,
   type KeepAliveManager,
@@ -78,6 +79,8 @@ export interface AccountDashboardView {
   consecutiveFailures?: number;
   lastSyncError?: string;
   error?: string;
+  gcpTosRequired?: boolean;
+  gcpTosUrl?: string;
   ccu: CcuInfo | null;
 }
 
@@ -592,6 +595,12 @@ async function overlayLocalDashboardState(params: {
       consecutiveFailures: cachedLive?.consecutiveFailures ?? 0,
       lastSyncError: cachedLive?.lastSyncError,
       ...(cachedLive?.error ? { error: cachedLive.error } : {}),
+      ...(cachedLive?.gcpTosRequired
+        ? {
+            gcpTosRequired: true,
+            gcpTosUrl: cachedLive.gcpTosUrl || buildGcpTosConsentUrl(meta.email),
+          }
+        : {}),
       ccu,
     };
   });
@@ -1005,6 +1014,10 @@ export async function buildLiveDashboard(
         specEligible.eligibleTpus ??
         prevLiveAccount?.eligibleTpus;
 
+      const gcpTosRequired =
+        !reconciled.assignmentsFresh &&
+        (isTosNotAcceptedError(reconciled.error) || isTosNotAcceptedError(reconciled.lastSyncError));
+
       const accountView: AccountDashboardView = {
         id: meta.id,
         label: meta.label,
@@ -1028,6 +1041,9 @@ export async function buildLiveDashboard(
         consecutiveFailures: reconciled.consecutiveFailures,
         lastSyncError: reconciled.lastSyncError,
         ...(reconciled.error ? { error: reconciled.error } : {}),
+        ...(gcpTosRequired
+          ? { gcpTosRequired: true, gcpTosUrl: buildGcpTosConsentUrl(meta.email) }
+          : {}),
         ccu,
       };
 

@@ -878,13 +878,16 @@ export function registerAgentTools(
           const eligiblePart =
             eligibleList && eligibleList.length > 0 ? ` | eligible=${eligibleList.join('/')}` : '';
           const rateLimitPart = a.rateLimited412 ? ' [412-cooldown]' : '';
+          const tosPart = a.gcpTosRequired
+            ? ' [gcp-tos-required: ask user to accept free GCP Terms of Service in Colab GPU panel]'
+            : '';
           const autoDrivePart = a.autoMountDrive ? ' | autoDrive=ON' : '';
           if (a.ccu) {
             lines.push(
-              `- [${a.label}] (${a.email}): ${a.ccu.currentBalance.toFixed(2)} CU | ${a.ccu.consumptionRateHourly.toFixed(2)} CU/hr | active=${a.activeGpuCount ?? a.ccu.assignmentsCount}${eligiblePart}${rateLimitPart}${autoDrivePart}`
+              `- [${a.label}] (${a.email}): ${a.ccu.currentBalance.toFixed(2)} CU | ${a.ccu.consumptionRateHourly.toFixed(2)} CU/hr | active=${a.activeGpuCount ?? a.ccu.assignmentsCount}${eligiblePart}${rateLimitPart}${tosPart}${autoDrivePart}`
             );
           } else {
-            lines.push(`- [${a.label}] (${a.email}): ERROR ${a.error || 'unknown'}${rateLimitPart}${autoDrivePart}`);
+            lines.push(`- [${a.label}] (${a.email}): ERROR ${a.error || 'unknown'}${rateLimitPart}${tosPart}${autoDrivePart}`);
           }
         }
       }

@@ -22,6 +22,12 @@ async function loadModules() {
     { key: 'auth', src: 'src/server/colab/auth.ts' },
     { key: 'legacy', src: 'src/server/state/legacy-sync.ts' },
     { key: 'api', src: 'src/server/colab/api.ts' },
+    { key: 'quota', src: 'src/server/colab/quota-project.ts' },
+    { key: 'cache', src: 'src/server/state/dashboard-cache.ts' },
+    { key: 'dashboard', src: 'src/server/tools/dashboard.ts' },
+    { key: 'appTools', src: 'src/server/tools/app-tools.ts' },
+    { key: 'agentTools', src: 'src/server/tools/agent-tools.ts' },
+    { key: 'scheduler', src: 'src/ui/lib/scheduler.ts' },
   ];
 
   const loaded = {};
@@ -849,4 +855,218 @@ test('completeOAuthLogin and importLegacyAccount preserve existing quota_project
   assert.equal(afterImportCreds?.refresh_token, 'rt-legacy-v2');
   assert.equal(afterImportCreds?.quota_project_id, 'agy-colab-api-keep0002');
   assert.equal(afterImportCreds?.colab_api_enabled, true);
+});
+
+test('In-plugin GCP ToS onboarding: buildGcpTosConsentUrl, immediate dashboard escalation, app_account_bootstrap_quota, colab_status, and UI scheduler guard', async (t) => {
+  const {
+    store: storeMod,
+    api: apiMod,
+    quota: quotaMod,
+    cache: cacheMod,
+    dashboard: dashboardMod,
+    appTools: appToolsMod,
+    agentTools: agentToolsMod,
+    scheduler: schedulerMod,
+  } = await loadModules();
+
+  // 1. Account-pinned ToS consent URL builder
+  const pinnedUrl = quotaMod.buildGcpTosConsentUrl('alice+gpu@example.com');
+  assert.equal(
+    pinnedUrl,
+    'https://accounts.google.com/AccountChooser?Email=alice%2Bgpu%40example.com&continue=https%3A%2F%2Fconsole.cloud.google.com%2F'
+  );
+  assert.equal(quotaMod.buildGcpTosConsentUrl('  '), 'https://console.cloud.google.com/');
+  assert.equal(schedulerMod.buildClientGcpTosUrl('alice+gpu@example.com'), pinnedUrl);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-colab-tos-flow-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const store = new storeMod.PluginStore(tmpDir);
+  await store.ensureInitialized();
+  await store.updateConfig({ proxyEnabled: false, proxyUrl: '', proxyPool: [] });
+  await store.saveAccount(
+    {
+      id: 'acct-new',
+      label: 'FreshAcct',
+      email: 'fresh@example.com',
+      source: 'oauth',
+      createdAt: new Date().toISOString(),
+    },
+    makeCreds('fresh')
+  );
+  await store.saveAccount(
+    {
+      id: 'acct-frozen',
+      label: 'FrozenAcct',
+      email: 'frozen@example.com',
+      source: 'oauth',
+      frozen: true,
+      frozenAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+    },
+    makeCreds('frozen')
+  );
+
+  // 2. DashboardCache immediately escalates TOS_NOT_ACCEPTED on poll #1 even when CCU succeeds
+  let tosAccepted = false;
+  const tosErr = new quotaMod.QuotaProjectError(
+    'TOS_NOT_ACCEPTED',
+    '账号未同意 GCP 服务条款 (TOS_NOT_ACCEPTED)，请访问 https://console.cloud.google.com 同意条款后重试',
+    403
+  );
+  const fakeApi = {
+    async getCcuInfo() {
+      return {
+        currentBalance: 100,
+        balanceKnown: true,
+        consumptionRateHourly: 0,
+        assignmentsCount: 0,
+        eligibleGpus: ['T4'],
+      };
+    },
+    async listAssignments() {
+      if (!tosAccepted) throw tosErr;
+      return [];
+    },
+    async getSubscription() {
+      if (!tosAccepted) throw tosErr;
+      return { tier: 'SUBSCRIPTION_TIER_PRO', detectedTier: 'Pro' };
+    },
+    async listRuntimeSpecs() {
+      if (!tosAccepted) throw tosErr;
+      return [];
+    },
+    async ensureQuotaProject(accountId) {
+      const meta = await store.getAccountMeta(accountId);
+      if (!meta) throw new quotaMod.QuotaProjectError('MISSING_ACCOUNT', 'missing');
+      if (meta.frozen) throw new quotaMod.QuotaProjectError('FROZEN_ACCOUNT', 'frozen');
+      if (!tosAccepted) throw tosErr;
+      return 'agy-colab-api-tos0001';
+    },
+  };
+
+  const cache = new cacheMod.DashboardCache();
+  const dash1 = await dashboardMod.buildLiveDashboard(store, createFakeAuth(), fakeApi, cache, undefined, {
+    force: true,
+  });
+  const freshAcct1 = dash1.accounts.find((a) => a.id === 'acct-new');
+  const frozenAcct1 = dash1.accounts.find((a) => a.id === 'acct-frozen');
+  assert.ok(freshAcct1, 'fresh account should be present');
+  assert.equal(freshAcct1.syncState, 'error', 'TOS_NOT_ACCEPTED must escalate to error on first poll (not stale)');
+  assert.equal(freshAcct1.status, 'error');
+  assert.equal(freshAcct1.gcpTosRequired, true);
+  assert.equal(freshAcct1.gcpTosUrl, quotaMod.buildGcpTosConsentUrl('fresh@example.com'));
+  assert.equal(freshAcct1.ccu?.currentBalance, 100, 'CU balance remains visible alongside ToS prompt');
+  assert.equal(frozenAcct1?.gcpTosRequired, undefined, 'Frozen account must never emit gcpTosRequired');
+
+  // localOnly overlay preserves gcpTosRequired and gcpTosUrl
+  const overlayDash = await dashboardMod.buildLiveDashboard(store, createFakeAuth(), fakeApi, cache, undefined, {
+    localOnly: true,
+  });
+  const overlayAcct = overlayDash.accounts.find((a) => a.id === 'acct-new');
+  assert.equal(overlayAcct?.gcpTosRequired, true);
+  assert.equal(overlayAcct?.gcpTosUrl, quotaMod.buildGcpTosConsentUrl('fresh@example.com'));
+
+  // 3. UI scheduler preserves gcpTosRequired without downgrading to stale, and clears on fresh/frozen
+  const tracker = schedulerMod.createClientSyncTracker();
+  const merged1 = schedulerMod.mergeLiveSnapshotWithGuard(null, dash1, tracker, Date.now());
+  const uiAcct1 = merged1.accounts.find((a) => a.id === 'acct-new');
+  assert.equal(uiAcct1?.syncState, 'error');
+  assert.equal(uiAcct1?.gcpTosRequired, true);
+  assert.equal(uiAcct1?.gcpTosUrl, quotaMod.buildGcpTosConsentUrl('fresh@example.com'));
+
+  // 4. Register in-process app + agent tools to verify app_account_bootstrap_quota, app_oauth_complete, and colab_status
+  const registered = new Map();
+  const fakeServer = {
+    registerTool(name, meta, handler) {
+      registered.set(name, { meta, handler });
+      return { enabled: true };
+    },
+    registerResource() {
+      return {};
+    },
+  };
+  const fakeAuthWithOAuth = {
+    ...createFakeAuth(),
+    async completeOAuthLogin() {
+      const meta = {
+        id: 'acct-oauth-tos',
+        label: 'OAuthFresh',
+        email: 'oauth-fresh@example.com',
+        source: 'oauth',
+        createdAt: new Date().toISOString(),
+      };
+      await store.saveAccount(meta, makeCreds('oauth-fresh'));
+      return meta;
+    },
+  };
+  appToolsMod.registerAppOnlyTools(
+    fakeServer,
+    'ui://agy-colab/panel.html',
+    store,
+    fakeAuthWithOAuth,
+    fakeApi,
+    cache
+  );
+  agentToolsMod.registerAgentTools(
+    fakeServer,
+    'ui://agy-colab/panel.html',
+    store,
+    fakeAuthWithOAuth,
+    fakeApi,
+    cache
+  );
+
+  // app_oauth_complete surfaces quotaBootstrap.status='tos_required' with account-pinned tosUrl
+  const oauthRes = await registered.get('app_oauth_complete').handler({
+    loginId: 'login-1',
+    code: 'code-1',
+  });
+  assert.equal(oauthRes.structuredContent.quotaBootstrap?.status, 'tos_required');
+  assert.equal(
+    oauthRes.structuredContent.quotaBootstrap?.tosUrl,
+    quotaMod.buildGcpTosConsentUrl('oauth-fresh@example.com')
+  );
+
+  // colab_status surfaces gcp-tos-required even when ccu is non-null
+  const statusRes = await registered.get('colab_status').handler({});
+  const statusText = statusRes.content?.[0]?.text || '';
+  assert.match(statusText, /\[FreshAcct\].*\[gcp-tos-required:/);
+
+  // app_account_bootstrap_quota before ToS acceptance returns tos_required + pinned tosUrl
+  const bootBefore = await registered.get('app_account_bootstrap_quota').handler({
+    accountId: 'acct-new',
+    forceRefresh: true,
+  });
+  assert.equal(bootBefore.structuredContent.status, 'tos_required');
+  assert.equal(bootBefore.structuredContent.tosUrl, quotaMod.buildGcpTosConsentUrl('fresh@example.com'));
+
+  // app_account_bootstrap_quota refuses frozen account
+  await assert.rejects(
+    () => registered.get('app_account_bootstrap_quota').handler({ accountId: 'acct-frozen' }),
+    /已冻结/
+  );
+
+  // User accepts ToS -> app_account_bootstrap_quota succeeds & clears cache -> next dashboard is fresh without gcpTosRequired
+  tosAccepted = true;
+  const bootAfter = await registered.get('app_account_bootstrap_quota').handler({
+    accountId: 'acct-new',
+    forceRefresh: true,
+  });
+  assert.equal(bootAfter.structuredContent.status, 'ready');
+  assert.equal(bootAfter.structuredContent.quotaProjectId, 'agy-colab-api-tos0001');
+
+  const dash2 = await dashboardMod.buildLiveDashboard(store, createFakeAuth(), fakeApi, cache, undefined, {
+    force: true,
+  });
+  const freshAcct2 = dash2.accounts.find((a) => a.id === 'acct-new');
+  assert.equal(freshAcct2?.syncState, 'fresh');
+  assert.equal(freshAcct2?.gcpTosRequired, undefined);
+  assert.equal(freshAcct2?.gcpTosUrl, undefined);
+
+  const merged2 = schedulerMod.mergeLiveSnapshotWithGuard(merged1, dash2, tracker, Date.now() + 5000);
+  const uiAcct2 = merged2.accounts.find((a) => a.id === 'acct-new');
+  assert.equal(uiAcct2?.syncState, 'fresh');
+  assert.equal(uiAcct2?.gcpTosRequired, undefined);
+  assert.equal(uiAcct2?.gcpTosUrl, undefined);
 });

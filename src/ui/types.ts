@@ -102,7 +102,18 @@ export interface AccountView {
   consecutiveFailures?: number;
   lastSyncError?: string;
   error?: string;
+  gcpTosRequired?: boolean;
+  gcpTosUrl?: string;
   ccu: CcuInfo | null;
+}
+
+export interface QuotaBootstrapResult {
+  accountId?: string;
+  email?: string;
+  status: 'ready' | 'tos_required' | 'error';
+  quotaProjectId?: string;
+  tosUrl?: string;
+  error?: string;
 }
 
 export interface RuntimeResources {

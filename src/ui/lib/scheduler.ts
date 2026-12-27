@@ -686,6 +686,25 @@ export function isClientAuthError(msg?: string): boolean {
   );
 }
 
+export const GCP_TOS_CONSOLE_URL = 'https://console.cloud.google.com/';
+
+const CLIENT_GCP_TOS_RE =
+  /TOS_NOT_ACCEPTED|TERMS[_ ]OF[_ ]SERVICE|ACCEPT THE TERMS|MUST ACCEPT GOOGLE CLOUD|未同意\s*GCP\s*服务条款/i;
+
+export function isClientGcpTosError(msg?: string): boolean {
+  return Boolean(msg && CLIENT_GCP_TOS_RE.test(msg));
+}
+
+export function buildClientGcpTosUrl(email?: string): string {
+  const clean = typeof email === 'string' ? email.trim() : '';
+  if (!clean) return GCP_TOS_CONSOLE_URL;
+  const params = new URLSearchParams({
+    Email: clean,
+    continue: GCP_TOS_CONSOLE_URL,
+  });
+  return `https://accounts.google.com/AccountChooser?${params.toString()}`;
+}
+
 export function mergeLiveSnapshotWithGuard(
   prev: DashboardSnapshot | null,
   incoming: DashboardSnapshot,
@@ -740,6 +759,8 @@ export function mergeLiveSnapshotWithGuard(
         consecutiveFailures: 0,
         lastSyncError: undefined,
         error: undefined,
+        gcpTosRequired: undefined,
+        gcpTosUrl: undefined,
         ccu: null,
       };
     }
@@ -753,20 +774,44 @@ export function mergeLiveSnapshotWithGuard(
         status: 'ok',
         syncState: 'fresh',
         consecutiveFailures: 0,
+        gcpTosRequired: undefined,
+        gcpTosUrl: undefined,
         lastSyncedAt: acct.lastSyncedAt || incoming.fetchedAt,
       };
     }
 
     // Server already applied stale-while-revalidate fallback
     if (acct.status === 'ok' && acct.syncState === 'stale') {
+      const staleTosRequired = Boolean(acct.gcpTosRequired || isClientGcpTosError(acct.lastSyncError));
       const streak = acct.consecutiveFailures ?? (tracker.failureStreaks[acct.id] || 0) + 1;
       tracker.failureStreaks[acct.id] = streak;
+      if (staleTosRequired) {
+        const tosErrMsg = acct.lastSyncError || 'TOS_NOT_ACCEPTED';
+        return {
+          ...acct,
+          detectedTier: incomingDetectedTier ?? prevLiveDetectedTier,
+          status: 'error',
+          syncState: 'error',
+          consecutiveFailures: streak,
+          lastSyncError: tosErrMsg,
+          error: tosErrMsg,
+          gcpTosRequired: true,
+          gcpTosUrl: acct.gcpTosUrl || buildClientGcpTosUrl(acct.email),
+          ccu: acct.ccu ?? prevAcct?.ccu ?? null,
+          eligibleGpus: acct.eligibleGpus ?? prevAcct?.eligibleGpus,
+          eligibleTpus: acct.eligibleTpus ?? prevAcct?.eligibleTpus,
+          expiringBatch: acct.expiringBatch ?? prevAcct?.expiringBatch ?? null,
+          lastSyncedAt: acct.lastSyncedAt ?? prevAcct?.lastSyncedAt ?? prev?.fetchedAt,
+        };
+      }
       return {
         ...acct,
         detectedTier: incomingDetectedTier ?? prevLiveDetectedTier,
         status: 'ok',
         syncState: 'stale',
         consecutiveFailures: streak,
+        gcpTosRequired: undefined,
+        gcpTosUrl: undefined,
         ccu: acct.ccu ?? prevAcct?.ccu ?? null,
         eligibleGpus: acct.eligibleGpus ?? prevAcct?.eligibleGpus,
         eligibleTpus: acct.eligibleTpus ?? prevAcct?.eligibleTpus,
@@ -784,9 +829,10 @@ export function mergeLiveSnapshotWithGuard(
 
     const errMsg = acct.error || acct.lastSyncError || '查询失败';
     const authErr = isClientAuthError(errMsg);
+    const tosRequired = Boolean(acct.gcpTosRequired || isClientGcpTosError(errMsg));
     const preservedCcu = acct.ccu ?? prevAcct?.ccu ?? null;
 
-    if (!authErr && preservedCcu && streak < CLIENT_ERROR_THRESHOLD) {
+    if (!authErr && !tosRequired && preservedCcu && streak < CLIENT_ERROR_THRESHOLD) {
       if (!hasIncomingRuntimes && prevAcct) {
         restoredRuntimeAccountIds.add(acct.id);
       }
@@ -799,6 +845,8 @@ export function mergeLiveSnapshotWithGuard(
         consecutiveFailures: streak,
         lastSyncError: errMsg,
         error: undefined,
+        gcpTosRequired: undefined,
+        gcpTosUrl: undefined,
         ccu: preservedCcu,
         eligibleGpus: acct.eligibleGpus ?? prevAcct?.eligibleGpus,
         eligibleTpus: acct.eligibleTpus ?? prevAcct?.eligibleTpus,
@@ -820,6 +868,8 @@ export function mergeLiveSnapshotWithGuard(
       consecutiveFailures: streak,
       lastSyncError: errMsg,
       error: errMsg,
+      gcpTosRequired: tosRequired ? true : undefined,
+      gcpTosUrl: tosRequired ? acct.gcpTosUrl || buildClientGcpTosUrl(acct.email) : undefined,
       ccu: preservedCcu,
       eligibleGpus: acct.eligibleGpus ?? prevAcct?.eligibleGpus,
       eligibleTpus: acct.eligibleTpus ?? prevAcct?.eligibleTpus,

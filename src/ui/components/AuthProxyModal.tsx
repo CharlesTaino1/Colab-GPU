@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentLocale, useI18n } from '../lib/i18n';
 import { mcpClient } from '../lib/mcp-client';
-import { isLiveCheckForceableError } from '../lib/scheduler';
+import {
+  buildClientGcpTosUrl,
+  isClientGcpTosError,
+  isLiveCheckForceableError,
+} from '../lib/scheduler';
 import type {
   AccountView,
   DiscoveredLegacyAccount,
@@ -11,6 +15,7 @@ import type {
   ProxyNodeHealth,
   ProxyPoolSnapshot,
   ProxyPoolStrategy,
+  QuotaBootstrapResult,
   UpdateCheckResult,
 } from '../types';
 
@@ -46,6 +51,7 @@ interface AuthProxyModalProps {
   onToggleAutoMountDrive?: (accountId: string, enabled: boolean) => Promise<void> | void;
   onToggleFreezeAccount: (accountId: string, frozen: boolean, force?: boolean) => Promise<void> | void;
   onRemoveAccount: (accountId: string, force?: boolean) => Promise<void> | void;
+  onBootstrapAccountQuota?: (accountId: string) => Promise<QuotaBootstrapResult>;
   onAccountAdded: (msg: string) => void;
 }
 
@@ -271,6 +277,7 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
   onToggleAutoMountDrive,
   onToggleFreezeAccount,
   onRemoveAccount,
+  onBootstrapAccountQuota,
   onAccountAdded,
 }) => {
   const { isEn, pick } = useI18n();
@@ -285,6 +292,15 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
   const [authCode, setAuthCode] = useState('');
   const [acctLabel, setAcctLabel] = useState('');
   const [acctNote, setAcctNote] = useState('');
+  const [pendingTosPrompt, setPendingTosPrompt] = useState<{
+    accountId: string;
+    label: string;
+    email: string;
+    tosUrl: string;
+    retryHint?: string | null;
+    closeOnSuccess: boolean;
+  } | null>(null);
+  const [bootstrappingAccountId, setBootstrappingAccountId] = useState<string | null>(null);
 
   // Account management tab state
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
@@ -337,6 +353,8 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
       wasOpenRef.current = true;
       setTab(initialTab);
       setErrMsg(null);
+      setPendingTosPrompt(null);
+      setBootstrappingAccountId(null);
       setProxyInlineMsg(null);
       setProbedPool(null);
       setRenamingId(null);
@@ -508,15 +526,15 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
     }
     setBusy(true);
     try {
-      const res = await mcpClient.callTool<{ account: { label: string; email: string } }>(
-        'app_oauth_complete',
-        {
-          loginId,
-          code: authCode.trim(),
-          label: acctLabel.trim() || undefined,
-          note: acctNote.trim() || undefined,
-        }
-      );
+      const res = await mcpClient.callTool<{
+        account: { id: string; label: string; email: string };
+        quotaBootstrap?: QuotaBootstrapResult;
+      }>('app_oauth_complete', {
+        loginId,
+        code: authCode.trim(),
+        label: acctLabel.trim() || undefined,
+        note: acctNote.trim() || undefined,
+      });
       onAccountAdded(
         pick(
           `已登录 ${res.account.label} (${res.account.email})`,
@@ -526,11 +544,70 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
       setAuthCode('');
       setAuthUrl('');
       setAcctNote('');
-      onClose();
+      if (res.quotaBootstrap?.status === 'tos_required') {
+        setPendingTosPrompt({
+          accountId: res.account.id,
+          label: res.account.label,
+          email: res.account.email,
+          tosUrl: res.quotaBootstrap.tosUrl || buildClientGcpTosUrl(res.account.email),
+          retryHint: null,
+          closeOnSuccess: true,
+        });
+      } else {
+        setPendingTosPrompt(null);
+        onClose();
+      }
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleBootstrapQuota = async (
+    accountId: string,
+    email: string,
+    fromPendingPrompt = false
+  ) => {
+    setErrMsg(null);
+    setBootstrappingAccountId(accountId);
+    setBusy(true);
+    try {
+      const res = onBootstrapAccountQuota
+        ? await onBootstrapAccountQuota(accountId)
+        : await mcpClient.bootstrapAccountQuota(accountId, true);
+      if (res.status === 'ready') {
+        const shouldClose = Boolean(fromPendingPrompt && pendingTosPrompt?.closeOnSuccess);
+        setPendingTosPrompt((prev) => (prev?.accountId === accountId ? null : prev));
+        if (shouldClose) {
+          onClose();
+        }
+      } else if (res.status === 'tos_required') {
+        const hint = pick(
+          `Google 侧暂未检测到 ${email} 的条款同意记录：请在浏览器确认登录的是该邮箱并点击「同意并继续」，稍等 2 秒再点一次重试。`,
+          `GCP Terms acceptance not detected yet for ${email}: confirm the browser tab is signed into this email, click "Agree and Continue", wait ~2s, then retry.`
+        );
+        if (fromPendingPrompt) {
+          setPendingTosPrompt((prev) =>
+            prev && prev.accountId === accountId
+              ? {
+                  ...prev,
+                  tosUrl: res.tosUrl || prev.tosUrl,
+                  retryHint: hint,
+                }
+              : prev
+          );
+        } else {
+          setErrMsg(hint);
+        }
+      } else {
+        setErrMsg(res.error || pick('免费配额项目初始化失败', 'Failed to initialize free GCP quota project'));
+      }
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+      setBootstrappingAccountId(null);
     }
   };
 
@@ -580,16 +657,26 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
     }
     setBusy(true);
     try {
-      const res = await mcpClient.callTool<{ account: { label: string; email: string } }>(
-        'app_legacy_import',
-        { dirPath: item.dirPath }
-      );
+      const res = await mcpClient.callTool<{
+        account: { id: string; label: string; email: string };
+        quotaBootstrap?: QuotaBootstrapResult;
+      }>('app_legacy_import', { dirPath: item.dirPath });
       onAccountAdded(
         pick(
           `已导入 ${res.account.label} (${res.account.email})`,
           `Imported ${res.account.label} (${res.account.email})`
         )
       );
+      if (res.quotaBootstrap?.status === 'tos_required') {
+        setPendingTosPrompt({
+          accountId: res.account.id,
+          label: res.account.label,
+          email: res.account.email,
+          tosUrl: res.quotaBootstrap.tosUrl || buildClientGcpTosUrl(res.account.email),
+          retryHint: null,
+          closeOnSuccess: false,
+        });
+      }
       await scanLegacy();
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : String(err));
@@ -1145,74 +1232,196 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
 
         {tab === 'oauth' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={handleStartOAuth}>
-                {pick('1. 生成并打开 Google 授权页', '1. Generate & Open Google Auth Page')}
-              </button>
-              {authUrl && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => void mcpClient.openExternalUrl(authUrl)}
-                >
-                  {pick('再次打开链接', 'Open Link Again')}
-                </button>
-              )}
-            </div>
-
-            {authUrl && (
-              <div className="field">
-                <label>{pick('授权链接（若浏览器未自动弹出可手动复制）', 'Authorization URL (copy manually if browser did not open)')}</label>
-                <input
-                  className="input mono"
-                  readOnly
-                  value={authUrl}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
+            {pendingTosPrompt ? (
+              <div className="acct-tos-panel" role="status">
+                <div className="acct-tos-panel-title">
+                  {isEn
+                    ? `Signed in ${pendingTosPrompt.label} (${pendingTosPrompt.email}) — One-Time v1beta Activation`
+                    : `✅ 已登录 ${pendingTosPrompt.label}（${pendingTosPrompt.email}）· 一次性启用官方 v1beta 接口`}
+                </div>
+                <div className="acct-tos-panel-desc">
+                  {pick(
+                    '该账号尚未同意免费 Google Cloud 基础服务条款（不绑卡、不扣费，每个账号仅需点一次）。在浏览器点击「同意并继续」后回到这里，插件将自动创建免费配额项目并启用 Colab Public API。',
+                    'This Google account has not accepted the free Google Cloud Terms of Service yet (no billing required, one-time per account). Click "Agree and Continue" in the browser, then come back here so the plugin automatically creates a free quota project and enables Colab Public API.'
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy}
+                    onClick={() => void mcpClient.openExternalUrl(pendingTosPrompt.tosUrl)}
+                  >
+                    {pick('1. 打开 Google Cloud 同意条款（锁定当前邮箱）', '1. Open Google Cloud Terms (Pinned Email)')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void handleBootstrapQuota(
+                        pendingTosPrompt.accountId,
+                        pendingTosPrompt.email,
+                        true
+                      )
+                    }
+                  >
+                    {bootstrappingAccountId === pendingTosPrompt.accountId
+                      ? pick('正在自动初始化…', 'Initializing…')
+                      : pick('2. 我已同意，一键自动初始化', '2. I Accepted — Auto-Initialize')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => {
+                      setPendingTosPrompt(null);
+                      onClose();
+                    }}
+                  >
+                    {pick('稍后处理', 'Later')}
+                  </button>
+                </div>
+                <div className="field" style={{ marginTop: 2 }}>
+                  <label>
+                    {pick(
+                      '协议页面链接（若浏览器未自动弹出可手动复制）',
+                      'Terms page URL (copy manually if browser did not open)'
+                    )}
+                  </label>
+                  <input
+                    className="input mono"
+                    readOnly
+                    value={pendingTosPrompt.tosUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                </div>
+                {pendingTosPrompt.retryHint && (
+                  <div className="acct-tos-retry-hint" role="alert">
+                    {pendingTosPrompt.retryHint}
+                  </div>
+                )}
               </div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={handleStartOAuth}>
+                    {pick('1. 生成并打开 Google 授权页', '1. Generate & Open Google Auth Page')}
+                  </button>
+                  {authUrl && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => void mcpClient.openExternalUrl(authUrl)}
+                    >
+                      {pick('再次打开链接', 'Open Link Again')}
+                    </button>
+                  )}
+                </div>
+
+                {authUrl && (
+                  <div className="field">
+                    <label>{pick('授权链接（若浏览器未自动弹出可手动复制）', 'Authorization URL (copy manually if browser did not open)')}</label>
+                    <input
+                      className="input mono"
+                      readOnly
+                      value={authUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                  </div>
+                )}
+
+                <div className="field">
+                  <label>{pick('2. 粘贴浏览器页面显示的授权码', '2. Paste the authorization code from Google')}</label>
+                  <input
+                    className="input mono"
+                    value={authCode}
+                    onChange={(e) => setAuthCode(e.target.value)}
+                    placeholder="4/0A..."
+                  />
+                </div>
+
+                <div className="form-grid" style={{ marginTop: 0 }}>
+                  <div className="field">
+                    <label>{pick('账号别名（选填）', 'Account Label (optional)')}</label>
+                    <input
+                      className="input"
+                      value={acctLabel}
+                      onChange={(e) => setAcctLabel(e.target.value)}
+                      placeholder={pick('默认取邮箱前缀', 'Defaults to email prefix')}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>{pick('备注（选填）', 'Note (optional)')}</label>
+                    <input
+                      className="input"
+                      value={acctNote}
+                      onChange={(e) => setAcctNote(e.target.value)}
+                      placeholder={pick('例如：主力号 / 仅跑大模型', 'e.g. Primary pool / High-VRAM only')}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={handleCompleteOAuth}>
+                    {pick('完成登录并验证余额', 'Complete Sign-In & Verify Balance')}
+                  </button>
+                </div>
+              </>
             )}
-
-            <div className="field">
-              <label>{pick('2. 粘贴浏览器页面显示的授权码', '2. Paste the authorization code from Google')}</label>
-              <input
-                className="input mono"
-                value={authCode}
-                onChange={(e) => setAuthCode(e.target.value)}
-                placeholder="4/0A..."
-              />
-            </div>
-
-            <div className="form-grid" style={{ marginTop: 0 }}>
-              <div className="field">
-                <label>{pick('账号别名（选填）', 'Account Label (optional)')}</label>
-                <input
-                  className="input"
-                  value={acctLabel}
-                  onChange={(e) => setAcctLabel(e.target.value)}
-                  placeholder={pick('默认取邮箱前缀', 'Defaults to email prefix')}
-                />
-              </div>
-              <div className="field">
-                <label>{pick('备注（选填）', 'Note (optional)')}</label>
-                <input
-                  className="input"
-                  value={acctNote}
-                  onChange={(e) => setAcctNote(e.target.value)}
-                  placeholder={pick('例如：主力号 / 仅跑大模型', 'e.g. Primary pool / High-VRAM only')}
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={handleCompleteOAuth}>
-                {pick('完成登录并验证余额', 'Complete Sign-In & Verify Balance')}
-              </button>
-            </div>
           </div>
         )}
 
         {tab === 'import' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+            {pendingTosPrompt && (
+              <div className="acct-tos-panel" role="status">
+                <div className="acct-tos-panel-title">
+                  {isEn
+                    ? `${pendingTosPrompt.label} (${pendingTosPrompt.email}) needs one-time free GCP Terms`
+                    : `📜 ${pendingTosPrompt.label}（${pendingTosPrompt.email}）需同意一次免费 GCP 条款`}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy}
+                    onClick={() => void mcpClient.openExternalUrl(pendingTosPrompt.tosUrl)}
+                  >
+                    {pick('1. 打开协议同意页', '1. Open GCP Terms Page')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void handleBootstrapQuota(
+                        pendingTosPrompt.accountId,
+                        pendingTosPrompt.email,
+                        true
+                      )
+                    }
+                  >
+                    {bootstrappingAccountId === pendingTosPrompt.accountId
+                      ? pick('初始化中…', 'Initializing…')
+                      : pick('2. 我已同意，一键初始化', '2. Verify & Initialize')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => setPendingTosPrompt(null)}
+                  >
+                    {pick('收起', 'Dismiss')}
+                  </button>
+                </div>
+                {pendingTosPrompt.retryHint && (
+                  <div className="acct-tos-retry-hint" role="alert">
+                    {pendingTosPrompt.retryHint}
+                  </div>
+                )}
+              </div>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <span style={{ fontSize: 12, color: 'var(--text-2)' }}>
                 {pick('扫描 ', 'Scanning ')}
@@ -1277,6 +1486,10 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
                   const isForceDelete = forceDeletePrompt?.accountId === acct.id;
                   const isForceFreeze = forceFreezePrompt?.accountId === acct.id;
                   const displayTier = !isFrozen ? acct.detectedTier : undefined;
+                  const isTosRequired =
+                    !isFrozen &&
+                    Boolean(acct.gcpTosRequired || isClientGcpTosError(acct.error || acct.lastSyncError));
+                  const tosUrl = acct.gcpTosUrl || buildClientGcpTosUrl(acct.email);
 
                   return (
                     <div key={acct.id} className={`acct-card acct-manage-card ${isFrozen ? 'frozen' : ''}`}>
@@ -1314,6 +1527,17 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
                             <span className="badge">
                               {acct.source === 'oauth' ? 'OAuth' : pick('本地导入', 'Imported')}
                             </span>
+                            {!isFrozen && isTosRequired && (
+                              <span
+                                className="badge run"
+                                title={pick(
+                                  '该账号尚未同意免费 Google Cloud 条款（不绑卡、仅一次）',
+                                  'One-time free Google Cloud Terms required (no billing)'
+                                )}
+                              >
+                                {pick('📜 需同意条款', '📜 Accept ToS')}
+                              </span>
+                            )}
                             {!isFrozen && acct.lockedByActiveGpu && (
                               <span
                                 className="badge run"
@@ -1390,6 +1614,39 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
                           </button>
                         </div>
                       </div>
+
+                      {isTosRequired && (
+                        <div className="acct-warn-confirm" role="status">
+                          <span>
+                            {pick(
+                              '启用官方 v1beta 接口需同意一次免费 Google Cloud 条款（不绑卡、不扣费），同意后点击右侧一键初始化。',
+                              'One-time free Google Cloud Terms required for official v1beta API (no billing); click Initialize after accepting.'
+                            )}
+                          </span>
+                          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              style={{ height: 24, fontSize: 11.5 }}
+                              disabled={busy}
+                              onClick={() => void mcpClient.openExternalUrl(tosUrl)}
+                            >
+                              {pick('打开协议页', 'Open ToS')}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ height: 24, fontSize: 11.5 }}
+                              disabled={busy}
+                              onClick={() => void handleBootstrapQuota(acct.id, acct.email, false)}
+                            >
+                              {bootstrappingAccountId === acct.id
+                                ? pick('初始化中…', 'Verifying…')
+                                : pick('我已同意，初始化', 'Verify & Init')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {isRenaming && (
                         <div className="acct-inline-row">

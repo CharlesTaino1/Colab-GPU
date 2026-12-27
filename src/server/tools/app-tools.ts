@@ -3,6 +3,11 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { ColabApiClient, ListedAssignment } from '../colab/api.js';
 import type { AuthManager } from '../colab/auth.js';
+import {
+  buildGcpTosConsentUrl,
+  isTosNotAcceptedError,
+  QuotaProjectError,
+} from '../colab/quota-project.js';
 import type { KeepAliveManager } from '../colab/keepalive.js';
 import { stopKeepAliveDaemon } from '../colab/keepalive-daemon.js';
 import { createRaceNotifier, type RaceNotifier } from '../colab/notifier.js';
@@ -291,6 +296,36 @@ export function registerAppOnlyTools(
     return ok(s.authUrl, s);
   });
 
+  const tryBootstrapAccountQuota = async (
+    accountId: string,
+    email: string,
+    opts?: { forceRefresh?: boolean }
+  ): Promise<{
+    status: 'ready' | 'tos_required' | 'error';
+    quotaProjectId?: string;
+    tosUrl?: string;
+    error?: string;
+  }> => {
+    const ensureFn = (api as Partial<ColabApiClient>).ensureQuotaProject;
+    if (typeof ensureFn !== 'function') return { status: 'ready' };
+    try {
+      const quotaProjectId = await ensureFn.call(api, accountId, {
+        forceRefresh: Boolean(opts?.forceRefresh),
+      });
+      return { status: 'ready', quotaProjectId };
+    } catch (err) {
+      const msg = scrubSecretsFromText(err instanceof Error ? err.message : String(err));
+      if ((err instanceof QuotaProjectError && err.code === 'TOS_NOT_ACCEPTED') || isTosNotAcceptedError(msg)) {
+        return {
+          status: 'tos_required',
+          tosUrl: buildGcpTosConsentUrl(email),
+          error: msg,
+        };
+      }
+      return { status: 'error', error: msg };
+    }
+  };
+
   reg(
     'app_oauth_complete',
     'Complete OAuth Login',
@@ -299,7 +334,11 @@ export function registerAppOnlyTools(
       const account = await auth.completeOAuthLogin(args);
       await syncProxyAffinity();
       cache?.invalidateAccount(account.id);
-      return ok(`Logged in ${account.email}`, { account, ccu: await api.getCcuInfo(account.id).catch(() => null) });
+      const [ccu, quotaBootstrap] = await Promise.all([
+        api.getCcuInfo(account.id).catch(() => null),
+        tryBootstrapAccountQuota(account.id, account.email),
+      ]);
+      return ok(`Logged in ${account.email}`, { account, ccu, quotaBootstrap });
     }
   );
 
@@ -316,7 +355,38 @@ export function registerAppOnlyTools(
       const account = await importLegacyAccount(store, auth, args);
       await syncProxyAffinity();
       cache?.invalidateAccount(account.id);
-      return ok(`Imported ${account.label}`, { account, ccu: await api.getCcuInfo(account.id).catch(() => null) });
+      const [ccu, quotaBootstrap] = await Promise.all([
+        api.getCcuInfo(account.id).catch(() => null),
+        tryBootstrapAccountQuota(account.id, account.email),
+      ]);
+      return ok(`Imported ${account.label}`, { account, ccu, quotaBootstrap });
+    }
+  );
+
+  reg(
+    'app_account_bootstrap_quota',
+    'Bootstrap Account GCP Quota Project',
+    { accountId: zReqStr, forceRefresh: zOptBool },
+    async (args) => {
+      const meta = await store.getAccountMeta(args.accountId);
+      if (!meta) throw new Error(`账号不存在: ${args.accountId}`);
+      if (meta.frozen) throw new Error(`账号 ${meta.label || args.accountId} 凭据已冻结，请先解冻`);
+      const result = await tryBootstrapAccountQuota(meta.id, meta.email, {
+        forceRefresh: Boolean(args.forceRefresh),
+      });
+      if (result.status === 'ready') {
+        cache?.invalidateAccount(meta.id);
+        return ok(
+          `账号 ${meta.label} 已就绪（免费配额项目 ${result.quotaProjectId || '已启用'}）`,
+          { accountId: meta.id, email: meta.email, ...result }
+        );
+      }
+      return ok(
+        result.status === 'tos_required'
+          ? `账号 ${meta.label} 尚未同意免费 GCP 服务条款`
+          : `账号 ${meta.label} 配额项目初始化失败: ${result.error || '未知错误'}`,
+        { accountId: meta.id, email: meta.email, ...result }
+      );
     }
   );
 

@@ -22,6 +22,13 @@ export function isAuthFailureMessage(msg?: string): boolean {
   );
 }
 
+const GCP_TOS_MSG_RE =
+  /TOS_NOT_ACCEPTED|TERMS[_ ]OF[_ ]SERVICE|ACCEPT THE TERMS|MUST ACCEPT GOOGLE CLOUD|未同意\s*GCP\s*服务条款/i;
+
+export function isGcpTosRequiredMessage(msg?: string): boolean {
+  return Boolean(msg && GCP_TOS_MSG_RE.test(msg));
+}
+
 function extractErrorMessage(reason: unknown): string {
   if (reason instanceof Error) return reason.message;
   return String(reason || '未知错误');
@@ -323,12 +330,15 @@ export class DashboardCache {
     }
     const errMsg = errors.join('；') || '查询失败';
     const authError = isAuthFailureMessage(errMsg);
+    const tosRequired = isGcpTosRequiredMessage(errMsg);
     const consecutiveFailures = prev.consecutiveFailures + 1;
     const lastSyncedAt = ccuFresh || assignmentsFresh ? nowIso : prev.lastSyncedAt;
 
     const hasAnyData = Boolean(resolvedCcu);
     const nextSyncState: AccountSyncState =
-      !authError && hasAnyData && consecutiveFailures < ERROR_ESCALATION_THRESHOLD ? 'stale' : 'error';
+      !authError && !tosRequired && hasAnyData && consecutiveFailures < ERROR_ESCALATION_THRESHOLD
+        ? 'stale'
+        : 'error';
 
     this.accounts.set(params.accountId, {
       lastGoodCcu: resolvedCcu,

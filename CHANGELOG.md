@@ -5,6 +5,40 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 本项目遵循语义化版本（SemVer）规范，记录各正式版本的新增功能、架构变更、安全加固与缺陷修复。
 
+## [1.4.0] - 2026-12-27
+
+> **`v1.4.0` Official Colab Public API (`v1beta`) Production Graduation, In-Plugin Free GCP ToS Onboarding & Zero-Restart Hot-Swap**
+>
+> **`v1.4.0` 官方 Colab Public API（`v1beta`）正式毕业版 · 内置免费 GCP 条款闭环引导 · 零重启热切换**
+
+### English Summary
+
+#### Added & Changed
+- **In-Plugin One-Time Free GCP Terms of Service (`TOS_NOT_ACCEPTED`) Onboarding & One-Click Quota Bootstrap (`src/server/colab/quota-project.ts`, `src/server/state/dashboard-cache.ts`, `src/server/tools/dashboard.ts`, `src/server/tools/app-tools.ts`, `src/server/tools/agent-tools.ts`, `src/ui/components/AccountStrip.tsx`, `AuthProxyModal.tsx`, `StatusBeacon.tsx`, `src/ui/App.tsx`, `src/ui/lib/mcp-client.ts`, `src/ui/lib/scheduler.ts`)**:
+  - Added `GCP_TOS_CONSOLE_URL` and `buildGcpTosConsentUrl(email)` (`https://accounts.google.com/AccountChooser?Email=<email>&continue=https%3A%2F%2Fconsole.cloud.google.com%2F`) so new Google accounts land directly on the exact signed-in account's free Google Cloud Console ToS page (no credit card or billing account required).
+  - Added app-only `app_account_bootstrap_quota` (`visibility: ['app']`, bringing the strict dual-visibility split to `18` `colab_*` vs. `35` `app_*` tools) to verify ToS acceptance, create/discover the free `agy-colab-api-*` quota project, enable `colaboratory.googleapis.com`, and refresh dashboard status in one click.
+  - Updated `app_oauth_complete` and `app_legacy_import` to probe `ensureQuotaProject` immediately after sign-in/import and present an in-modal Step-2 free ToS onboarding card whenever `TOS_NOT_ACCEPTED` is detected, alongside an inline **`📜 Accept ToS`** badge + **`Accept ToS` / `Verify & Init`** action bar directly on `AccountStrip` cards and a dedicated banner inside Settings → Accounts.
+  - Escalated `TOS_NOT_ACCEPTED` immediately to `syncState: 'error'` on the first sync poll (rather than hiding behind stale state), exposed `gcpTosRequired` / `gcpTosUrl` on `AccountDashboardView` (preserved across `localOnly` overlays and cleared on recovery), localized English `ACCOUNT_ERROR` / ToS alert banners in `StatusBeacon`, and surfaced `[gcp-tos-required: ask user to accept free GCP Terms of Service in Colab GPU panel]` in `colab_status`.
+- **Official Colab Public API (`v1beta/runtimes`) Production Graduation & Bilingual `v1.4.0` Docs/Visuals (`README.md`, `docs/README.zh-CN.md`, `docs/ROADMAP.md`, `skills/colab-agent-workflow/SKILL.md`, `docs/images/*`)**:
+  - Graduates the full `v1beta/runtimes` control plane (`v1.3.8` preview), Zero-Restart MCP Stdio Hot-Swap Supervisor, Colab-only live `/v1beta/subscription` tier badges, and native Windows `System32\tar.exe` hardening (`v1.3.9`) together with in-plugin free GCP ToS onboarding into the flagship **`v1.4.0`** release.
+  - Regenerated all 15 bilingual (`EN` / `中文`, dark & light) 2x Retina screenshots, architecture diagrams, capability matrices, and social preview from the compiled `v1.4.0` UI bundle, and updated `colab-agent-workflow` (`SKILL.md`) with `[gcp-tos-required]` guidance.
+- **Regression Coverage (`tests/quota-project.test.mjs`, `tests/smoke.test.mjs`, `tests/stdio-supervisor.test.mjs`)**:
+  - Added end-to-end mock-server tests covering `buildGcpTosConsentUrl`, immediate `TOS_NOT_ACCEPTED` dashboard escalation, `app_account_bootstrap_quota` ToS-to-ready recovery, `colab_status` `[gcp-tos-required]` surfacing, and updated strict `35` `app_*` visibility assertions.
+
+### 中文摘要
+
+#### 新增与优化
+- **内置一次性免费 GCP 服务条款（`TOS_NOT_ACCEPTED`）引导与一键配额初始化（`quota-project.ts`、`dashboard-cache.ts`、`dashboard.ts`、`app-tools.ts`、`agent-tools.ts`、`AccountStrip.tsx`、`AuthProxyModal.tsx`、`StatusBeacon.tsx`、`App.tsx`、`mcp-client.ts`、`scheduler.ts`）**：
+  - 新增 `GCP_TOS_CONSOLE_URL` 与 `buildGcpTosConsentUrl(email)`（通过 Google `AccountChooser?Email=<email>` 精确锁定目标邮箱跳转至免费 Google Cloud Console 条款页，不绑卡、不扣费，避免多账号登录串号）。
+  - 新增仅面板可见的 `app_account_bootstrap_quota`（`visibility: ['app']`，双可见性工具边界升级为 `18` 个 `colab_*` vs. `35` 个 `app_*`），点击即可自动校验条款、创建/发现免费 `agy-colab-api-*` 配额项目、启用 `colaboratory.googleapis.com` 并即时刷新面板。
+  - 在 `app_oauth_complete` 与 `app_legacy_import` 完成后立即异步探测 `ensureQuotaProject`；若新账号尚未同意免费条款，登录/导入弹窗自动进入第 2 步免费条款引导卡片，同时在左侧 `AccountStrip` 账号卡直接展示琥珀色 **`📜 需同意条款`** 徽章与 **`打开同意页` / `我已同意，初始化`** 行内按钮，并在「设置 → 账号管理」同步提示。
+  - 首次同步命中 `TOS_NOT_ACCEPTED` 即刻升级为 `syncState: 'error'`（不再被 2 次失败阈值遮蔽为灰态），在 `AccountDashboardView` 透出 `gcpTosRequired` / `gcpTosUrl`（跨 `localOnly` 叠加安全保留、初始化通过后立即清除），补齐英文模式下顶部 `ACCOUNT_ERROR` / 条款告警条的本地化文案，并在 `colab_status` 输出 `[gcp-tos-required]` 提示 Agent 引导用户去面板完成一次性同意。
+- **官方 Colab Public API（`v1beta/runtimes`）正式毕业与双语 `v1.4.0` 文档视觉全面焕新（`README.md`、`docs/README.zh-CN.md`、`docs/ROADMAP.md`、`skills/colab-agent-workflow/SKILL.md`、`docs/images/*`）**：
+  - 将 `v1.3.8` 官方 Public API（`v1beta/runtimes`）控制面迁移、`v1.3.9` 零重启 MCP Stdio 热切换守护、Colab 真实 `/v1beta/subscription` 订阅徽章与 Windows 原生 `System32\tar.exe` 加固，与本次内置免费 GCP 条款闭环合流发布为 **`v1.4.0`** 正式里程碑版本。
+  - 基于编译产物 `dist/ui/index.html` 重新生成全套 15 张中英双语、深浅双色 2x Retina 实机截图、架构图、六大核心能力矩阵与社交分享卡片，并更新 `colab-agent-workflow`（`SKILL.md`）基线至 `v1.4.0`。
+- **自动化回归测试（`tests/quota-project.test.mjs`、`tests/smoke.test.mjs`、`tests/stdio-supervisor.test.mjs`）**：
+  - 新增端到端 mock 回归测试，覆盖 `buildGcpTosConsentUrl`、`TOS_NOT_ACCEPTED` 首轮即时上报、`app_account_bootstrap_quota` 一键初始化恢复、`colab_status` `[gcp-tos-required]` 提示以及 `35` 个 `app_*` 严格隔离门禁。
+
 ## [1.3.9] - 2026-12-27
 
 > **`v1.3.9` Zero-Restart MCP Hot-Swap, Colab-Verified Tier Badges & Windows `tar.exe` Hardening**

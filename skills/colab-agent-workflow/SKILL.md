@@ -3,7 +3,7 @@ name: colab-agent-workflow
 description: "Use this skill whenever an Agent works with Google Colab GPUs via the agy-colab MCP plugin — aligning the installed agy-colab version against existing workspace Colab workflows/tech stacks for minimal incremental upgrades without silent rewrites, checking CU balances and READY runtimes in minimal turns, racing GPUs with server-side long-polling (waitSec + autoClaim) instead of timer polling, updating the Colab Task Pool via event-driven transitions and the zero-token task-ping.mjs CLI (no 5-8m LLM heartbeats), relying on background proxyToken auto-renewal, and releasing GPUs cleanly when finished."
 ---
 
-# Colab GPU Zero-Waste Agent Workflow (`agy-colab` v1.3.9)
+# Colab GPU Zero-Waste Agent Workflow (`agy-colab` v1.4.0)
 
 Follow this protocol whenever using `agy-colab` MCP tools (`colab_*`). Every step is designed to minimize LLM turns and token waste while keeping CU accounting, Task Pool tracking, and multi-session isolation strict.
 
@@ -17,12 +17,12 @@ Follow this protocol whenever using `agy-colab` MCP tools (`colab_*`). Every ste
 
 1. **Installed Version Source (Zero Server Plumbing / Manual User Updates Only)**:
    - Plugin updates are strictly manual user actions notified in the Sidecar UI panel or executed via `update-plugin.mjs`. **Never** query remote GitHub releases or prompt the user to update `agy-colab`.
-   - The heading version above (`agy-colab` v1.3.9 — locked to `package.json` and `plugin.json` by `npm run version:check`, and shared via single-source links across Antigravity, Codex, and DeepSeek Harness) **is** the currently installed version. Fallback if needed: read `<pluginRoot>/plugin.json` beside `dist/colab-run.mjs`.
+   - The heading version above (`agy-colab` v1.4.0 — locked to `package.json` and `plugin.json` by `npm run version:check`, and shared via single-source links across Antigravity, Codex, and DeepSeek Harness) **is** the currently installed version. Fallback if needed: read `<pluginRoot>/plugin.json` beside `dist/colab-run.mjs`.
 2. **Check Existing Workspace Workflow Baseline**:
    - When the user's workspace already contains Colab scripts, launchers, configs, or project instructions (e.g., training/eval scripts, `Makefile`, Colab sections in `AGENTS.md` / `CLAUDE.md`), check for the baseline stamp `# agy-colab-workflow: v<X.Y.Z>` (or `<!-- agy-colab-workflow: v<X.Y.Z> -->` in Markdown). If unstamped, classify the workspace against the Version Capability Evolution Matrix below.
    - **Baseline == installed version** (and no legacy shims remain): run directly with zero migration chatter.
    - **Installed version > baseline** (or legacy patterns are detected): **never** rebuild from scratch or silently rewrite user files. Preserve the established tech stack (framework versions, Python/Conda/uv environment, directory layout, dataset/checkpoint paths, entrypoints, and business logic). Briefly summarize what changed between the project baseline and the installed `agy-colab` version, propose minimal incremental glue/workflow upgrades, and **confirm with the user before editing**.
-   - Whenever creating or upgrading workspace Colab workflow files or docs, record the current baseline stamp `# agy-colab-workflow: v1.3.9` (or `<!-- agy-colab-workflow: v1.3.9 -->` in Markdown).
+   - Whenever creating or upgrading workspace Colab workflow files or docs, record the current baseline stamp `# agy-colab-workflow: v1.4.0` (or `<!-- agy-colab-workflow: v1.4.0 -->` in Markdown).
 3. **Version Capability Evolution Matrix**:
 
 | Workspace Baseline / Legacy Pattern | Upgraded `agy-colab` Capability |
@@ -35,12 +35,13 @@ Follow this protocol whenever using `agy-colab` MCP tools (`colab_*`). Every ste
 | `< v1.3.7` — single-account hammering, unaligned proxy affinity, broad VRAM scans | `v1.3.7+` — collision-free 1-IP-per-account `per_account` proxy affinity + spare-node failover, fast-reject soft risk-control stepped backoff & account breathers, progressive `maxAccounts` backfill, frozen-account hiding in `colab_status`, and VRAM-matched multi-account racing presets |
 | `< v1.3.8` — legacy `/tun/m/assign` 30s 503 timeouts, manual `gcloud` quota project setup | `v1.3.8+` — Colab Public API (`v1beta/runtimes`) preview (paving the way for `v1.4.0`): `200s` LRO `:wait` polling (resolving ~32.5s `A100 80G` spin-up timeouts), zero-`gcloud` free GCP Quota Project auto-bootstrap (`Default Gemini Project` / `agy-colab-api-*`), detached LRO orphan reaper + `pendingOperations` reconciliation, dual-ID (`endpoint` + `runtimeName`) persistence, 43m single-card `proxyToken` renewal, `sendKeepAlive` anti-false-kill `v1beta` + `/api/kernels` fallback, and automatic `/v1beta/subscription` tier badges |
 | `< v1.3.9` — IDE restart needed after plugin updates, manual tier tags, Git Bash GNU `tar` path issues on Windows | `v1.3.9+` — zero-restart MCP stdio hot-swap supervisor (`stdio-supervisor.ts`, `app_reload_server`) for ~150ms in-place worker reload, Colab-only live `/v1beta/subscription` tier badges, and native `System32\tar.exe` resolution on Windows |
+| `< v1.4.0` — new accounts hitting `TOS_NOT_ACCEPTED` require manual Google Cloud Console setup outside the plugin | `v1.4.0+` — official Colab Public API (`v1beta/runtimes`) production graduation with in-plugin one-time free GCP Terms of Service onboarding (pinned-email `AccountChooser` link + one-click `app_account_bootstrap_quota` init in Sidecar) and `[gcp-tos-required]` surfacing in `colab_status` |
 
 ## 1. Check Status & Claim Directly (1–2 Calls Max)
 
 1. Call `colab_status()` (never call `colab_open_panel` unless the user asks to open the UI).
 2. Inspect the active accounts and `Active runtimes` list:
-   - `colab_status` returns only active (unfrozen) accounts. Account lines include `eligible=...` (supported GPU families), `[412-cooldown]` (when an account recently hit 412 quota/concurrency limits), and `autoDrive=ON` (silent Google Drive auto-mount); runtime lines show `[Drive:/content/drive]`, `[Drive:mounting]`, or `[Drive:auth_required]` when Drive state is known.
+   - `colab_status` returns only active (unfrozen) accounts. Account lines include `eligible=...` (supported GPU families), `[412-cooldown]` (when an account recently hit 412 quota/concurrency limits), `[gcp-tos-required: ...]` (when a new Google account needs one-time free GCP Terms of Service acceptance inside the Colab GPU panel before `v1beta` can provision GPUs — prompt the user to click **`📜 Accept ToS`** / **`Verify & Init`** in the panel instead of retrying races on that account), and `autoDrive=ON` (silent Google Drive auto-mount); runtime lines show `[Drive:/content/drive]`, `[Drive:mounting]`, or `[Drive:auth_required]` when Drive state is known.
    - If sufficient `[READY/待用]` cards match your VRAM/spec needs, **skip `colab_discover_ready_cards`** and call `colab_claim_card({ endpoints, owner, note })` (or `{ count, minVramGb, owner }`) directly.
    - If reusing a READY card for a task that relies on datasets, checkpoints, private weights, or batch inference outputs and `[Drive:...]` is not already mounted, confirm concisely whether the user wants Google Drive mounted before starting execution.
    - Both `colab_status` (for READY cards) and `colab_claim_card` return `COLAB_CLI_CONFIG_DIR` (`legacyConfigDir`) directly.

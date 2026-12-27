@@ -213,7 +213,7 @@ async function connectSupervisorClient({ serverPath, dataDir, mockApiBase, mcpAp
   };
 }
 
-test('Supervisor Test 1: Capability negotiation exposes 18/0 tools for plain MCP and 18/34 + hotReloadSupported for MCP-App', async () => {
+test('Supervisor Test 1: Capability negotiation exposes 18/0 tools for plain MCP and 18/35 + hotReloadSupported for MCP-App', async () => {
   const env = createIsolatedPluginEnv('1.3.8');
   const mockApi = await startMockUpdateServer('v1.3.8');
   let plainSession = null;
@@ -266,7 +266,7 @@ test('Supervisor Test 1: Capability negotiation exposes 18/0 tools for plain MCP
     const appColab = appList.tools.filter((t) => t.name.startsWith('colab_'));
     const appOnly = appList.tools.filter((t) => t.name.startsWith('app_'));
     assert.equal(appColab.length, 18, `Expected 18 colab_* tools, got ${appColab.length}`);
-    assert.equal(appOnly.length, 34, `Expected 34 app_* tools, got ${appOnly.length}`);
+    assert.equal(appOnly.length, 35, `Expected 35 app_* tools, got ${appOnly.length}`);
 
     const reloadTool = appList.tools.find((t) => t.name === 'app_reload_server');
     assert.ok(reloadTool, 'app_reload_server must be registered for MCP-App clients');
