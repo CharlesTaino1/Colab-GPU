@@ -477,7 +477,8 @@ export const RaceArena = React.memo(function RaceArena({
                 {raceItem.wonCards.map((card) => (
                   <span key={card.endpoint} className="badge ok tabular" title={card.endpoint}>
                     ✓ {card.accelerator}
-                    {card.vramGb ? ` ${card.vramGb}G` : ''} · {card.accountLabel} ·{' '}
+                    {card.vramGb ? ` ${card.vramGb}G` : ''}
+                    {card.transport ? ` [${card.transport === 'mcp' ? 'MCP' : 'v1beta'}]` : ''} · {card.accountLabel} ·{' '}
                     {pick('待用', 'Ready')} ({card.sessionName})
                     {card.reservedFor ? ` · ${pick('预留给', 'Reserved:')} ${card.reservedFor}` : ''}
                   </span>

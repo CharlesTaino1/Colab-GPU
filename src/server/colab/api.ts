@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { httpRequest, stripXssi } from '../net/http.js';
 import { scrubProxyCredentialsFromText, scrubSecretsFromText } from '../net/proxy-pool.js';
-import type { PluginStore } from '../state/store.js';
+import type { AssignTransportMode, PluginStore } from '../state/store.js';
 import type { AuthManager } from './auth.js';
 import {
   DEFAULT_CRM_DOMAIN,
@@ -23,6 +23,7 @@ export type { EnsureQuotaProjectOptions };
 
 const COLAB_DOMAIN = 'https://colab.research.google.com';
 const PUBLIC_API_DOMAIN = 'https://colaboratory.googleapis.com';
+const PUBLIC_MCP_PATH = '/mcp';
 const TUN_ENDPOINT = '/tun/m';
 const HTTP_URL_RE = /https?:\/\/[^\s"'<>]+/gi;
 const SLASH_RE = /\/+$/;
@@ -37,6 +38,10 @@ const ENTITL_RE = /ENTITL|INELIGIBLE|TIER|UNSUPPORTED|NOT_ALLOWED/i;
 const RATE_RE = /RATE_LIMIT_EXCEEDED|CAPTCHA|RECAPTCHA|UNUSUAL TRAFFIC|GOOGLE\.COM\/SORRY|\/SORRY\/INDEX|AUTOMATED QUERIES/i;
 const TIMEOUT_RE = /timeouterror|aborterror|请求超时|und_err_headers_timeout|und_err_body_timeout|timeout/i;
 const AUTH_RE = /invalid_grant|revoked|unauthorized_client|\(401\)| 401|缺少 refresh_token|授权已过期|重新登录|凭据已冻结/i;
+const MCP_UNAVAILABLE_RE = /METHOD NOT FOUND|UNKNOWN TOOL|TOOL .* NOT FOUND|NOT IMPLEMENTED/i;
+const MCP_DEADLINE_RE = /DEADLINE_EXCEEDED|UNAVAILABLE/i;
+const MCP_NO_CAP_RE = /PRECONDITION/i;
+const MCP_RATE_RE = /RESOURCE_EXHAUSTED|RATE LIMIT|TOO MANY REQUESTS/i;
 const GRPC_CODES: Record<string, number> = {
   DEADLINE_EXCEEDED: 4,
   ALREADY_EXISTS: 6,
@@ -63,6 +68,9 @@ export const PUBLIC_API_LRO_WAIT_TIMEOUT_MS = 40_000;
 export const PUBLIC_API_LRO_TOTAL_BUDGET_MS = 200_000;
 export const PUBLIC_API_LRO_WAIT_PARAM = '30s';
 export const PUBLIC_API_METADATA_CACHE_TTL_MS = 30 * 60_000;
+const MCP_ASSIGN_MS = 75_000;
+const MCP_CTRL_MS = 30_000;
+const MCP_UNAVAIL_TTL_MS = 5 * 60_000;
 
 export type GpuAccelerator = 'T4' | 'L4' | 'A100' | 'H100' | 'G4';
 
@@ -91,6 +99,7 @@ export interface AssignSuccess {
   accelerator: string;
   machineShape: 'High-RAM' | 'Standard';
   runtimeProxyInfo: RuntimeProxyInfo;
+  transport?: 'mcp' | 'v1beta';
 }
 
 export interface AssignFailure {
@@ -188,6 +197,8 @@ export interface ColabApiClientOptions {
   lroWaitHttpTimeoutMs?: number;
   reaperTotalBudgetMs?: number;
   enablePropagationDelayMs?: number;
+  assignTransport?: AssignTransportMode;
+  mcpAssignTimeoutMs?: number;
 }
 
 interface RtSpec {
@@ -249,11 +260,20 @@ interface ClientCfg {
   lroMs: number;
   waitHttpMs: number;
   reapMs: number;
+  tr?: AssignTransportMode;
+  mcpMs: number;
+  mcpOff: Map<string, number>;
   rnMap: Map<string, string>;
   reapers: Set<Promise<void>>;
   specsCache: Map<string, { at: number; v: RuntimeSpecItem[] }>;
   subCache: Map<string, { at: number; v: SubscriptionInfo }>;
 }
+
+type McpOut =
+  | { ok: true; d: Record<string, unknown>; st: number }
+  | { ok: false; u: boolean; st: number; msg: string; raw: string; ra?: number | null };
+
+const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v));
 
 export function uuidToWebSafeBase64(uuid: string): string {
   const t = uuid.replace(/-/g, '_');
@@ -474,10 +494,16 @@ function mapRt(c: ClientCfg, acct: string, rt: PubRt, fb?: { rn?: string; acc?: 
   };
 }
 
-function toSuccess(c: ClientCfg, acct: string, rt: PubRt, fb: { rn: string; acc: string; shape: 'SHAPE_HIGHMEM' | 'SHAPE_STANDARD' }): AssignSuccess | null {
+function toSuccess(
+  c: ClientCfg,
+  acct: string,
+  rt: PubRt,
+  fb: { rn: string; acc: string; shape: 'SHAPE_HIGHMEM' | 'SHAPE_STANDARD' },
+  transport: 'mcp' | 'v1beta' = 'v1beta'
+): AssignSuccess | null {
   const m = mapRt(c, acct, rt, fb);
   return m?.runtimeProxyInfo.url
-    ? { ok: true, endpoint: m.endpoint, runtimeName: m.runtimeName || fb.rn, accelerator: m.accelerator, machineShape: formatShapeLabel(m.machineShape), runtimeProxyInfo: m.runtimeProxyInfo }
+    ? { ok: true, endpoint: m.endpoint, runtimeName: m.runtimeName || fb.rn, accelerator: m.accelerator, machineShape: formatShapeLabel(m.machineShape), runtimeProxyInfo: m.runtimeProxyInfo, transport }
     : null;
 }
 
@@ -503,7 +529,183 @@ function pubErr(method: string, path: string, status: number, text: string): Err
   return new Error(`Colab Public API ${method} ${path} (${status}): ${scrubSecretsFromText((text || '').slice(0, 180))}`);
 }
 
-/** NEVER appends `?authuser=0`. Attaches `x-goog-user-project`, retries 401 & quota-project 403 once. */
+function parseMcpBody(raw: string, ct?: string): Record<string, unknown> | null {
+  const s = (raw || '').trimStart();
+  if (!s) return {};
+  if (!(ct || '').toLowerCase().includes('text/event-stream') && !/^(?:event:|data:)/i.test(s)) return parseJsonObjectSafe(s);
+  let last: Record<string, unknown> | null = null;
+  let hit: Record<string, unknown> | null = null;
+  let buf: string[] = [];
+  const push = (p: Record<string, unknown> | null) => {
+    if (!p) return;
+    last = p;
+    if ('result' in p || 'error' in p) hit = p;
+  };
+  const flush = () => {
+    const j = buf.join('\n').trim();
+    buf = [];
+    if (j && j !== '[DONE]') push(parseJsonObjectSafe(j));
+  };
+  for (const line of (raw || '').split(/\r?\n/)) {
+    if (line.startsWith('data:')) {
+      const d = line.slice(5).trimStart();
+      buf.push(d);
+      if (buf.length === 1 && d.endsWith('}')) {
+        const p = parseJsonObjectSafe(d);
+        if (p) { push(p); buf = []; }
+      }
+    } else if (!line.trim()) flush();
+  }
+  flush();
+  return hit ?? last;
+}
+
+const unwrapRt = (d: Record<string, unknown>): PubRt => (isObj(d.runtime) ? d.runtime : d) as PubRt;
+
+async function reqMcp(
+  c: ClientCfg,
+  acct: string,
+  name: string,
+  args: Record<string, unknown>,
+  opts: { timeoutMs?: number; signal?: AbortSignal; allowFailover?: boolean; recordTimeoutAsNodeFailure?: boolean } = {}
+): Promise<McpOut> {
+  const res = await reqPub(c, acct, PUBLIC_MCP_PATH, {
+    method: 'POST',
+    body: JSON.stringify({ jsonrpc: '2.0', id: crypto.randomUUID(), method: 'tools/call', params: { name, arguments: args } }),
+    timeoutMs: opts.timeoutMs ?? MCP_CTRL_MS,
+    retries: 0,
+    ...opts,
+    headers: { Accept: 'application/json, text/event-stream' },
+  });
+  const st = res.status;
+  if (!res.ok) return { ok: false, u: st === 404 || st === 405 || st === 501, st, ra: res.retryAfterMs, raw: res.text, msg: scrubSecretsFromText(res.text.slice(0, 320) || `HTTP ${st}`) };
+  const rpc = parseMcpBody(res.text, res.contentType);
+  if (!rpc) return { ok: false, u: true, st, raw: res.text, msg: 'Invalid MCP response' };
+  if (rpc.error) {
+    const e = isObj(rpc.error) ? rpc.error : null;
+    const msg = e ? `${e.code ?? ''} ${typeof e.message === 'string' ? e.message : ''} ${e.data ? JSON.stringify(e.data) : ''}`.trim() : String(rpc.error);
+    return { ok: false, u: e?.code === -32601 || MCP_UNAVAILABLE_RE.test(msg), st, raw: JSON.stringify(rpc.error), msg: scrubSecretsFromText(msg || 'MCP RPC error') };
+  }
+  const r = isObj(rpc.result) ? rpc.result : null;
+  if (!r) return { ok: false, u: true, st, raw: res.text, msg: 'Empty MCP result' };
+  const txt = (Array.isArray(r.content) ? r.content : [])
+    .map((x) => (isObj(x) && x.type === 'text' && typeof x.text === 'string' ? x.text : ''))
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+  if (r.isError === true) {
+    const m = txt || 'MCP tool error';
+    return { ok: false, u: MCP_UNAVAILABLE_RE.test(m), st, raw: m, msg: scrubSecretsFromText(m) };
+  }
+  const sc = isObj(r.structuredContent) ? r.structuredContent : null;
+  return { ok: true, d: (sc && Object.keys(sc).length > 0 ? sc : (txt && parseJsonObjectSafe(txt)) || sc) ?? {}, st };
+}
+
+function classifyMcpErr(st: number, msg: string, raw: string): { code: AssignErrorCode; message: string } {
+  const all = `${msg} ${raw}`;
+  if (AUTH_RE.test(all)) return { code: 'AUTH_ERROR', message: M_AUTH401 };
+  const hit = classifyErr(st, parseRpc(rpcFromText(raw), all), raw);
+  if (hit.code === 'ERROR') {
+    if (MCP_RATE_RE.test(all)) return { code: 'RATE_LIMITED', message: `限流 (${st === 200 ? 429 : st || 429})` };
+    if (MCP_NO_CAP_RE.test(all)) return { code: 'NO_CAPACITY', message: M_NO_CAP };
+  }
+  return hit;
+}
+
+function assignCatchErr(err: unknown, started: boolean, pHash: () => string, aborted?: boolean, onAbort?: () => void): AssignFailure {
+  if (aborted) {
+    if (started) onAbort?.();
+    return CANCELLED_ASSIGN;
+  }
+  if (err instanceof QuotaProjectError) {
+    const isAuth = err.code === 'AUTH_ERROR' || err.code === 'FROZEN_ACCOUNT' || err.code === 'MISSING_ACCOUNT';
+    return { ok: false, code: isAuth ? 'AUTH_ERROR' : 'ERROR', status: err.status ?? (isAuth ? 401 : 403), message: err.message };
+  }
+  const msg = scrubSecretsFromText(err instanceof Error ? err.message : String(err));
+  if (AUTH_RE.test(msg)) return { ok: false, code: 'AUTH_ERROR', status: 401, message: msg };
+  if (started && TIMEOUT_RE.test(msg)) return { ok: false, code: 'UPSTREAM_TIMEOUT', status: 0, message: msg, ambiguousPost: true, pendingNotebookHash: pHash() };
+  return { ok: false, code: 'NETWORK_ERROR', status: 0, message: msg, ambiguousPost: started, ...(started ? { pendingNotebookHash: pHash() } : {}) };
+}
+
+async function fillMcpEp(c: ClientCfg, acct: string, rt: PubRt): Promise<PubRt> {
+  const conn = rt.connectionInfo ?? rt.connection_info;
+  const u = typeof conn?.url === 'string' ? conn.url.trim() : '';
+  if (!conn || (typeof conn.endpoint === 'string' && conn.endpoint.trim()) || !u || parseEndpointFromProxyUrl(u)) return rt;
+  try {
+    const list = (await reqWebJson<{ assignments?: Array<{ endpoint?: string; runtimeProxyInfo?: { url?: string } }> }>(c, acct, `${TUN_ENDPOINT}/assignments`)).assignments || [];
+    const nu = u.replace(SLASH_RE, '');
+    const ep = list.find((x) => x?.endpoint?.trim() && x.runtimeProxyInfo?.url?.trim().replace(SLASH_RE, '') === nu)?.endpoint?.trim() || (list.length === 1 ? list[0]?.endpoint?.trim() : '');
+    if (ep) return { ...rt, connectionInfo: { ...conn, endpoint: ep } };
+  } catch {}
+  return rt;
+}
+
+async function assignViaMcp(
+  c: ClientCfg,
+  acct: string,
+  opts: AssignRequestOptions,
+  shape: 'SHAPE_HIGHMEM' | 'SHAPE_STANDARD',
+  existingReqId?: string
+): Promise<AssignResult | string> {
+  if (opts.signal?.aborted) return CANCELLED_ASSIGN;
+  const requestId = existingReqId || crypto.randomUUID();
+  const pHash = () => JSON.stringify({ transport: 'mcp', requestId });
+  let reaped = false;
+  const reap = (callP?: Promise<McpOut>, knownRn?: string) => {
+    if (reaped) return;
+    reaped = true;
+    const del = async (rn: string) => {
+      if ((await reqMcp(c, acct, 'delete_runtime', { name: rn, allowMissing: true }).catch(() => null))?.ok) return;
+      await deleteByRn(c, acct, rn);
+    };
+    const p = (async () => {
+      let rn = normRn(knownRn) || '';
+      if (!rn && callP) {
+        const out = await callP.catch(() => null);
+        if (out?.ok) rn = normRn(unwrapRt(out.d).name) || '';
+      }
+      if (!rn) return;
+      await del(rn).catch(async () => {
+        await sleepAbortable(c.local ? 25 : 1_000);
+        await del(rn).catch(() => {});
+      });
+    })().catch(() => {}).finally(() => { c.reapers.delete(p); });
+    c.reapers.add(p);
+  };
+  let callP: Promise<McpOut> | undefined;
+  try {
+    await c.qp.ensureQuotaProject(acct, { signal: opts.signal });
+    if (opts.signal?.aborted) return CANCELLED_ASSIGN;
+    callP = reqMcp(c, acct, 'create_runtime', { requestId, runtime: { runtimeSpec: { variant: 'VARIANT_GPU', accelerator: opts.accelerator, shape } } }, { timeoutMs: c.mcpMs, allowFailover: false, recordTimeoutAsNodeFailure: false });
+    const raced = await raceAbort(callP, opts.signal);
+    if (raced.aborted) {
+      reap(callP);
+      return CANCELLED_ASSIGN;
+    }
+    const res = raced.value;
+    if (!res.ok) {
+      if (res.u) {
+        if (!c.local) c.mcpOff.set(acct, Date.now() + MCP_UNAVAIL_TTL_MS);
+        return res.msg;
+      }
+      if (res.st === 502 || res.st === 503 || res.st === 504 || TIMEOUT_RE.test(res.msg) || MCP_DEADLINE_RE.test(res.msg)) {
+        return { ok: false, code: 'UPSTREAM_TIMEOUT', status: res.st || 504, retryAfterMs: res.ra, message: scrubSecretsFromText(res.msg || 'MCP timeout'), ambiguousPost: true, pendingNotebookHash: pHash() };
+      }
+      return { ok: false, status: res.st, retryAfterMs: res.ra, ...classifyMcpErr(res.st, res.msg, res.raw) };
+    }
+    c.mcpOff.delete(acct);
+    const rawRt = unwrapRt(res.d);
+    const finalRn = normRn(rawRt.name) || '';
+    if (opts.signal?.aborted) {
+      if (finalRn) reap(undefined, finalRn);
+      return CANCELLED_ASSIGN;
+    }
+    return toSuccess(c, acct, await fillMcpEp(c, acct, rawRt), { rn: finalRn, acc: opts.accelerator, shape }, 'mcp') ?? { ok: false, code: 'NO_CAPACITY', status: 200, message: M_NO_CAP };
+  } catch (err) {
+    return assignCatchErr(err, Boolean(callP), pHash, opts.signal?.aborted, () => reap(callP));
+  }
+}
+
 async function reqPub(
   c: ClientCfg,
   acct: string,
@@ -737,6 +939,9 @@ export class ColabApiClient {
       lroMs: Math.max(1_000, options.lroTotalBudgetMs ?? PUBLIC_API_LRO_TOTAL_BUDGET_MS),
       waitHttpMs: Math.max(1_000, options.lroWaitHttpTimeoutMs ?? PUBLIC_API_LRO_WAIT_TIMEOUT_MS),
       reapMs: Math.max(1_000, options.reaperTotalBudgetMs ?? PUBLIC_API_LRO_TOTAL_BUDGET_MS),
+      tr: options.assignTransport,
+      mcpMs: Math.max(1_000, options.mcpAssignTimeoutMs ?? MCP_ASSIGN_MS),
+      mcpOff: new Map(),
       rnMap: new Map(),
       reapers: new Set(),
       specsCache: new Map(),
@@ -916,9 +1121,21 @@ export class ColabApiClient {
     const c = this.c;
     const shape = resolveShape(opts.accelerator, opts.highMem);
     const pObj = opts.notebookHash?.trim().startsWith('{') ? parseJsonObjectSafe(opts.notebookHash) : null;
-    const pReq = typeof pObj?.requestId === 'string' ? pObj.requestId.trim() : '';
-    const pRid = typeof pObj?.runtimeId === 'string' ? pObj.runtimeId.trim() : '';
+    const rawReq = typeof pObj?.requestId === 'string' ? pObj.requestId.trim() : '';
+    const isPendingMcp = pObj?.transport === 'mcp' && Boolean(rawReq);
+    const pReq = isPendingMcp ? '' : rawReq;
+    const pRid = !isPendingMcp && typeof pObj?.runtimeId === 'string' ? pObj.runtimeId.trim() : '';
     const hasPend = Boolean(pReq && pRid);
+
+    const mode = c.tr ?? (await c.s.getConfig().catch(() => null))?.assignTransport ?? 'mcp_first';
+    const skipMcp = !c.local && mode === 'mcp_first' && (c.mcpOff.get(accountId) ?? 0) > Date.now();
+    if (isPendingMcp || (mode !== 'v1beta_only' && !hasPend && !skipMcp)) {
+      const r = await assignViaMcp(c, accountId, opts, shape, isPendingMcp ? rawReq : undefined);
+      if (typeof r !== 'string') return r;
+      if (mode === 'mcp_only') return { ok: false, code: 'ERROR', status: 501, message: `官方 Colab MCP 不可用: ${scrubSecretsFromText(r)}` };
+      if (opts.signal?.aborted) return CANCELLED_ASSIGN;
+    }
+
     const requestId = hasPend ? pReq : crypto.randomUUID();
     const runtimeId = hasPend ? pRid : `r-${crypto.randomUUID()}`;
     const rn = normRn(runtimeId)!;
@@ -1043,18 +1260,7 @@ export class ColabApiClient {
       const doneFb = { ...fb, rn: finalRn };
       return (op?.response && toSuccess(c, accountId, op.response, doneFb)) || (await fetchRtSuccess(c, accountId, doneFb)) || { ok: false, code: 'NO_CAPACITY', status: 200, message: M_NO_CAP };
     } catch (err) {
-      if (opts.signal?.aborted) {
-        if (postStarted) reapOnce();
-        return CANCELLED_ASSIGN;
-      }
-      if (err instanceof QuotaProjectError) {
-        const isAuth = err.code === 'AUTH_ERROR' || err.code === 'FROZEN_ACCOUNT' || err.code === 'MISSING_ACCOUNT';
-        return { ok: false, code: isAuth ? 'AUTH_ERROR' : 'ERROR', status: err.status ?? (isAuth ? 401 : 403), message: err.message };
-      }
-      const msg = scrubSecretsFromText(err instanceof Error ? err.message : String(err));
-      if (AUTH_RE.test(msg)) return { ok: false, code: 'AUTH_ERROR', status: 401, message: msg };
-      if (postStarted && TIMEOUT_RE.test(msg)) return { ok: false, code: 'UPSTREAM_TIMEOUT', status: 0, message: msg, ambiguousPost: true, pendingNotebookHash: pHash() };
-      return { ok: false, code: 'NETWORK_ERROR', status: 0, message: msg, ambiguousPost: postStarted, ...(postStarted ? { pendingNotebookHash: pHash() } : {}) };
+      return assignCatchErr(err, postStarted, pHash, opts.signal?.aborted, () => reapOnce());
     }
   }
 

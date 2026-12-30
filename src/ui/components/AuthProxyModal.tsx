@@ -8,6 +8,7 @@ import {
 } from '../lib/scheduler';
 import type {
   AccountView,
+  AssignTransportMode,
   DiscoveredLegacyAccount,
   PluginConfig,
   PluginInstallMode,
@@ -163,7 +164,6 @@ function maskProxyUrlClient(raw: string): string {
       const auth = parsed.password ? '***:***' : '***';
       return `${parsed.protocol}//${auth}@${parsed.host}${suffix}`;
     } catch {
-      // fall through
     }
   }
   return trimmed.replace(PROXY_AUTH_MASK_RE, '$1***@');
@@ -286,7 +286,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
-  // OAuth tab state
   const [loginId, setLoginId] = useState('');
   const [authUrl, setAuthUrl] = useState('');
   const [authCode, setAuthCode] = useState('');
@@ -302,7 +301,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
   } | null>(null);
   const [bootstrappingAccountId, setBootstrappingAccountId] = useState<string | null>(null);
 
-  // Account management tab state
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [labelDraft, setLabelDraft] = useState('');
@@ -310,10 +308,8 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
   const [forceDeletePrompt, setForceDeletePrompt] = useState<{ accountId: string; reason: string } | null>(null);
   const [forceFreezePrompt, setForceFreezePrompt] = useState<{ accountId: string; reason: string } | null>(null);
 
-  // Legacy import tab state
   const [legacyList, setLegacyList] = useState<DiscoveredLegacyAccount[]>([]);
 
-  // Proxy pool & guardrail tab state
   const [proxyEnabled, setProxyEnabled] = useState(config.proxyEnabled);
   const [proxyStrategy, setProxyStrategy] = useState<ProxyPoolStrategy>(
     config.proxyPoolStrategy || 'per_account'
@@ -331,6 +327,9 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
   const [probedPool, setProbedPool] = useState<ProxyPoolSnapshot | null>(null);
   const [idleMinsDraft, setIdleMinsDraft] = useState(() => String(config.idleAlertMinutes ?? 15));
   const [pollSec, setPollSec] = useState(() => normalizePollChoice(config.pollIntervalSec));
+  const [assignTransport, setAssignTransport] = useState<AssignTransportMode>(
+    config.assignTransport ?? 'mcp_first'
+  );
   const [defaultKeepAlive, setDefaultKeepAlive] = useState<boolean>(config.defaultKeepAlive ?? true);
   const [persistentKeepAlive, setPersistentKeepAlive] = useState<boolean>(
     config.persistentKeepAlive ?? true
@@ -382,6 +381,7 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
       setProxyUrl(config.proxyUrl);
       setIdleMinsDraft(String(config.idleAlertMinutes ?? 15));
       setPollSec(normalizePollChoice(config.pollIntervalSec));
+      setAssignTransport(config.assignTransport ?? 'mcp_first');
       setDefaultKeepAlive(config.defaultKeepAlive ?? true);
       setPersistentKeepAlive(config.persistentKeepAlive ?? true);
       setKernelKeepAlive(config.kernelKeepAlive ?? true);
@@ -394,8 +394,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
       setNoteDrafts(nextDrafts);
       return;
     }
-    // Preserve in-progress edits while the modal stays open across background polls;
-    // only initialize drafts for any newly appeared account.
     setNoteDrafts((prev) => {
       let changed = false;
       const next = { ...prev };
@@ -421,7 +419,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
     }
   }, [open, tab, updateInfo, updateChecking, onCheckUpdate]);
 
-  // Escape key closes modal (cancelling inline rename/delete confirmation first)
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1028,7 +1025,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
     setErrMsg(null);
     setProxyInlineMsg(null);
 
-    // 1. Validate idle alert minutes draft cleanly
     const cleanIdleStr = idleMinsDraft.trim();
     const parsedIdle = Number(cleanIdleStr);
     if (!cleanIdleStr || !Number.isInteger(parsedIdle) || parsedIdle < 1 || parsedIdle > 180) {
@@ -1041,7 +1037,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
       return;
     }
 
-    // 2. Validate every node in proxyPool
     const validatedNodes: ProxyNodeConfig[] = [];
     const seenUrls = new Set<string>();
     for (let i = 0; i < proxyNodes.length; i += 1) {
@@ -1067,7 +1062,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
       });
     }
 
-    // 3. Sync backward-compatible proxyUrl
     const firstEnabledNode = validatedNodes.find((n) => n.enabled);
     let syncedProxyUrl = '';
     if (firstEnabledNode) {
@@ -1099,6 +1093,7 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
       proxyUrl: syncedProxyUrl,
       proxyPool: validatedNodes,
       proxyPoolStrategy: proxyStrategy,
+      assignTransport,
       idleAlertMinutes: parsedIdle,
       pollIntervalSec: pollSec,
       defaultKeepAlive,
@@ -1130,6 +1125,7 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
         proxyUrl: next.proxyUrl,
         proxyPool: next.proxyPool,
         proxyPoolStrategy: next.proxyPoolStrategy,
+        assignTransport: next.assignTransport,
         idleAlertMinutes: next.idleAlertMinutes,
         pollIntervalSec: next.pollIntervalSec,
         defaultKeepAlive: next.defaultKeepAlive,
@@ -1940,7 +1936,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
               </div>
             )}
 
-            {/* Proxy Node List */}
             <div className="field">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <label>
@@ -2034,7 +2029,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
                 </div>
               )}
 
-              {/* Add single node */}
               <div className="proxy-add-row">
                 <input
                   className="input"
@@ -2073,7 +2067,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
                 </button>
               </div>
 
-              {/* Bulk import box */}
               {bulkOpen && (
                 <div className="proxy-bulk-box">
                   <label className="field-hint" style={{ marginBottom: 4, display: 'block' }}>
@@ -2112,7 +2105,6 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
               )}
             </div>
 
-            {/* Backward-compatible single proxyUrl fallback */}
             {enabledPoolNodesCount === 0 ? (
               <div className="field">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -2180,6 +2172,25 @@ export const AuthProxyModal: React.FC<AuthProxyModalProps> = ({
                   )}
                 </span>
               </div>
+            </div>
+
+            <div className="field" style={{ gap: 6 }}>
+              <label>{pick('抢卡通道', 'Allocation Transport')}</label>
+              <select
+                className="select"
+                value={assignTransport}
+                onChange={(e) => setAssignTransport(e.target.value as AssignTransportMode)}
+              >
+                <option value="mcp_first">{pick('官方 MCP 优先（不可用时回退 v1beta）', 'Official MCP First (Fallback to v1beta)')}</option>
+                <option value="mcp_only">{pick('仅官方 MCP', 'Official MCP Only')}</option>
+                <option value="v1beta_only">{pick('仅 v1beta API', 'v1beta API Only')}</option>
+              </select>
+              <span className="field-hint">
+                {pick(
+                  '优先通过官方 Colab MCP 分配显卡，仅在 MCP 通道不可用时回退 v1beta',
+                  'Prefer official Colab MCP for allocation and fall back to v1beta only when MCP is unavailable'
+                )}
+              </span>
             </div>
 
             <div className="field" style={{ gap: 6 }}>

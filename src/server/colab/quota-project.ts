@@ -59,6 +59,7 @@ export interface AuthedHttpResult {
   ok: boolean;
   status: number;
   text: string;
+  contentType?: string;
   retryAfterMs?: number | null;
 }
 
@@ -167,7 +168,13 @@ export async function fetchAuthed(
       auth.invalidateToken(accountId);
       continue;
     }
-    return { ok: res.ok, status: res.status, text: res.text, retryAfterMs: res.retryAfterMs };
+    return {
+      ok: res.ok,
+      status: res.status,
+      text: res.text,
+      contentType: res.contentType,
+      retryAfterMs: res.retryAfterMs,
+    };
   }
   return { ok: false, status: 401, text: 'Unauthorized' };
 }
@@ -225,7 +232,6 @@ const tosErr = () =>
     403
   );
 
-/** NEVER attaches `x-goog-user-project` or `?authuser=0`. */
 async function gcpReq(
   ctx: QpCtx,
   id: string,

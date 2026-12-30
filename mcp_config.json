@@ -4,7 +4,8 @@
       "command": "node",
       "args": ["${PLUGIN_ROOT}/dist/server.mjs"],
       "env": {
-        "AGY_COLAB_DATA_DIR": "${PLUGIN_DATA}"
+        "AGY_COLAB_DATA_DIR": "${PLUGIN_DATA}",
+        "AGY_COLAB_UPDATE_REPO": "CharlesTaino1/Colab-GPU"
       }
     }
   }

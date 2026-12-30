@@ -133,9 +133,7 @@ export interface HttpOptions {
   accountId?: string;
   allowFailover?: boolean;
   recordTimeoutAsNodeFailure?: boolean;
-  /** Optional proxy pool override (defaults to globalProxyPool; useful for isolated tests). */
   proxyPool?: ProxyPoolManager;
-  /** Optional fetch implementation override (defaults to undici fetch; useful for isolated tests). */
   fetchFn?: typeof undiciFetch;
 }
 
@@ -144,6 +142,7 @@ export interface HttpResponse {
   status: number;
   statusText: string;
   text: string;
+  contentType?: string;
   retryAfterMs?: number | null;
   proxyNodeId?: string;
 }
@@ -210,7 +209,6 @@ export async function httpRequest(url: string, opts: HttpOptions): Promise<HttpR
         excludeNodeIds: excludedNodeIds && excludedNodeIds.size > 0 ? excludedNodeIds : undefined,
       });
 
-      // On normal retries (e.g. single-proxy setup with retries > 0), relax exclusion if all nodes were tried
       if (!selected && excludedNodeIds && excludedNodeIds.size > 0 && !failoverUsed && attempt <= maxRetries) {
         selected = pool.selectNode(opts.proxyConfig, {
           accountId: opts.accountId,
@@ -269,7 +267,6 @@ export async function httpRequest(url: string, opts: HttpOptions): Promise<HttpR
         } else if (resp.status > 0 && resp.status < 500) {
           pool.recordSuccess(selected.node.id, latencyMs);
         } else if (resp.status >= 500) {
-          // Avoid pinning retries to a potentially bad gateway proxy
           excludedNodeIds ??= new Set<string>();
           excludedNodeIds.add(selected.node.id);
         }
@@ -288,6 +285,7 @@ export async function httpRequest(url: string, opts: HttpOptions): Promise<HttpR
         status: resp.status,
         statusText: resp.statusText,
         text,
+        contentType: resp.headers.get('content-type') ?? undefined,
         retryAfterMs,
         ...(selected ? { proxyNodeId: selected.node.id } : {}),
       };
@@ -303,7 +301,6 @@ export async function httpRequest(url: string, opts: HttpOptions): Promise<HttpR
 
       if (selected && (retryable || proxyAuth) && !skipTimeoutNodeFailure) {
         const poolSize = getPoolSize();
-        // Solo-proxy request timeout must NOT recycle the ProxyAgent and break unrelated concurrent requests
         pool.recordFailure(selected.node.id, formatReadableNetworkErrorWithUpper(err, upperErr), false, {
           poolSize,
           immediateCooldown: proxyAuth,
@@ -320,7 +317,6 @@ export async function httpRequest(url: string, opts: HttpOptions): Promise<HttpR
         continue;
       }
 
-      // Even when retries === 0, allow 1 automatic failover onto another healthy node in the pool
       if (
         (retryable || proxyAuth) &&
         allowFailover &&
@@ -366,10 +362,6 @@ export interface HttpRawFetchResponse {
   cleanup: () => void;
 }
 
-/**
- * Select the current active proxy dispatcher (if proxy routing is enabled) so callers like
- * `undici.WebSocket` can share the exact same proxy pool & per-account stickiness.
- */
 export function selectProxyDispatcher(
   proxyConfig: ProxyRoutingConfig,
   accountId?: string,
@@ -382,10 +374,6 @@ export function selectProxyDispatcher(
   return { dispatcher: selected.dispatcher, nodeId: selected.node.id };
 }
 
-/**
- * Streaming HTTP fetch routed through the configured ProxyPoolManager without pre-reading the body.
- * Callers MUST invoke `result.cleanup()` after reading or discarding `result.response`.
- */
 export async function httpFetchRaw(
   url: string,
   opts: HttpRawFetchOptions
@@ -541,7 +529,6 @@ export async function testProxyConnectivity(
     }
   }
 
-  // Uses a strictly ephemeral ProxyAgent closed in finally — NEVER touches globalProxyPool!
   const result = await probeEndpointsWithEphemeralProxy({
     proxyUrl: targetProxyUrl,
     timeoutMs: options?.timeoutMs ?? 8000,

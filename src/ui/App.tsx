@@ -53,6 +53,7 @@ const DEFAULT_LIVE_CONFIG: PluginConfig = {
   proxyEnabled: false,
   proxyPool: [],
   proxyPoolStrategy: 'per_account',
+  assignTransport: 'mcp_first',
   uiMode: 'live',
   pollIntervalSec: 30,
   idleAlertMinutes: 15,
@@ -197,7 +198,6 @@ function writePendingNotes(map: Record<string, string>): void {
       window.localStorage.setItem(PENDING_NOTES_KEY, JSON.stringify(map));
     }
   } catch {
-    // ignore storage errors in restricted webviews
   }
 }
 
@@ -669,7 +669,6 @@ export const App: React.FC = () => {
     });
   }, [applyPendingNotesAndDetectStale, applyHostLocaleHint, recordInteraction, showToast]);
 
-  // Passive user activity, focus, and visibility tracking for idle sleep & quiet wake
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
@@ -738,7 +737,6 @@ export const App: React.FC = () => {
     };
   }, [getLivePollDecision, triggerWakeSyncIfNeeded]);
 
-  // Calm serial polling only when policy is 'active' or 'retrying' (zero timers while idle)
   useEffect(() => {
     if (!hostConnected || !pollDecision.shouldPoll || pollDecision.baseIntervalSec === 0) {
       return;
@@ -781,7 +779,6 @@ export const App: React.FC = () => {
     getLivePollDecision,
   ]);
 
-  // Single lightweight local timeout to enter 'idle_sleep' cleanly between poll ticks
   const canTransitionToIdleSleep =
     pollDecision.idleRemainingMs !== null && pollDecision.idleRemainingMs > 0;
 
@@ -813,7 +810,6 @@ export const App: React.FC = () => {
     };
   }, [hostConnected, pollDecision.mode, canTransitionToIdleSleep]);
 
-  // Live backend race job polling while active
   const raceProgressRef = useRef<Map<string, { wonCount: number; status: ActiveRaceState['status'] }>>(
     new Map()
   );
@@ -881,7 +877,6 @@ export const App: React.FC = () => {
           }
         }
       } catch {
-        // tolerate single poll failure while racing
       }
     };
     const timer = window.setInterval(() => void poll(), 1500);
@@ -1229,7 +1224,6 @@ export const App: React.FC = () => {
     [isLoopbackConsole, pollUntilHotReloaded, showToast]
   );
 
-  // Quietly check GitHub Releases once after connecting to host
   useEffect(() => {
     if (!hostConnected || updateCheckedOnBootRef.current) return;
     updateCheckedOnBootRef.current = true;
@@ -2254,8 +2248,6 @@ export const App: React.FC = () => {
           config: mergedCfg,
         };
       }
-      // AuthProxyModal invokes onAccountAdded synchronously right after onConfigUpdated for toast feedback;
-      // prevent that follow-up call from triggering an unnecessary remote force refresh.
       suppressNextAccountAddedRefreshRef.current = true;
       queueMicrotask(() => {
         suppressNextAccountAddedRefreshRef.current = false;

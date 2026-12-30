@@ -35,12 +35,14 @@ export { effectiveFinishAt } from './task-eta.js';
 export type UiMode = 'live';
 export type GpuStrategy = 'worry_free' | 'economy';
 export type TaskUrgency = 'urgent' | 'normal' | 'relaxed';
+export type AssignTransportMode = 'mcp_first' | 'mcp_only' | 'v1beta_only';
 
 export interface PluginConfig {
   proxyUrl: string;
   proxyEnabled: boolean;
   proxyPool: ProxyNodeConfig[];
   proxyPoolStrategy: ProxyPoolStrategy;
+  assignTransport: AssignTransportMode;
   uiMode: UiMode;
   pollIntervalSec: number;
   idleAlertMinutes: number;
@@ -232,9 +234,7 @@ export interface PoolTaskStep {
   assignedGpu?: string;
   assignedEndpoint?: string;
   estMinutes?: number;
-  /** Auto-stamped when the step enters `running` (used for zero-token step ETA calibration). */
   startedAt?: string;
-  /** Auto-stamped when the step reaches `done` / `failed`. */
   finishedAt?: string;
 }
 
@@ -252,14 +252,12 @@ export interface PoolTask {
   accountLabel?: string;
   estimatedMinutes?: number;
   estimatedFinishAt?: string;
-  /** Zero-token automatic ETA computed locally from logs / steps / progress rate / history. */
   autoEta?: TaskAutoEta;
   steps: PoolTaskStep[];
   createdAt: string;
   startedAt?: string;
   updatedAt: string;
   finishedAt?: string;
-  /** Internal ETA tracking state; persisted but stripped from every public read. */
   etaTrack?: TaskEtaTrack;
 }
 
@@ -317,10 +315,6 @@ export interface UpdateTaskPatch {
   estimatedFinishAt?: string;
   steps?: PoolTaskStepInput[];
   stepUpdates?: TaskStepPatch[];
-  /**
-   * Internal-only remaining-time observation from local log parsing (`colab-run logs --task-id`).
-   * Not exposed in any model-visible tool schema.
-   */
   etaSignal?: { source: EtaSignalSource; remainingSec: number };
 }
 
@@ -337,13 +331,15 @@ function clampProgress(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
+const normAssignTransport = (v: unknown, fb: AssignTransportMode = 'mcp_first'): AssignTransportMode =>
+  v === 'mcp_first' || v === 'mcp_only' || v === 'v1beta_only' ? v : fb;
+
 function normalizeOptionalString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed || undefined;
 }
 
-/** Trim, filter non-empty, and deduplicate endpoint strings preserving order. */
 export function normalizeEndpointList(
   values?: ReadonlyArray<string | null | undefined> | null
 ): string[] {
@@ -360,7 +356,6 @@ export function normalizeEndpointList(
   return out;
 }
 
-/** Collect all unique active endpoints bound to a PoolTask or its currently running steps. */
 export function getActiveTaskBoundEndpoints(
   task: Pick<PoolTask, 'status' | 'assignedEndpoint' | 'assignedEndpoints' | 'steps'>
 ): string[] {
@@ -498,7 +493,6 @@ function normalizeSteps(steps?: PoolTaskStepInput[]): PoolTaskStep[] {
   });
 }
 
-/** Strip internal tracking fields so they never reach MCP tool results, the panel, or CLIs. */
 function toPublicTask(task: PoolTask): PoolTask {
   if (!task || typeof task !== 'object' || !('etaTrack' in task)) return task;
   const { etaTrack: _internal, ...rest } = task;
@@ -738,7 +732,6 @@ export function writeJsonAtomic(filePath: string, data: unknown, options?: { mod
         try {
           fs.chmodSync(filePath, options.mode);
         } catch {
-          // Windows may ignore POSIX permission bits
         }
       }
       updateJsonCacheAfterWrite(filePath, data, payload);
@@ -754,7 +747,6 @@ export function writeJsonAtomic(filePath: string, data: unknown, options?: { mod
     }
   }
 
-  // Fallback on persistent Windows EPERM/EBUSY/EACCES rename lock
   const lastCode = (lastErr as NodeJS.ErrnoException | undefined)?.code;
   if (lastCode && RETRYABLE_RENAME_CODES.has(lastCode)) {
     try {
@@ -766,25 +758,21 @@ export function writeJsonAtomic(filePath: string, data: unknown, options?: { mod
         try {
           fs.chmodSync(filePath, options.mode);
         } catch {
-          // Windows may ignore POSIX permission bits
         }
       }
       try {
         fs.unlinkSync(tmpPath);
       } catch {
-        // best-effort tmp cleanup
       }
       updateJsonCacheAfterWrite(filePath, data, payload);
       return;
     } catch {
-      // fall through to cleanup and rethrow
     }
   }
 
   try {
     if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
   } catch {
-    // best-effort tmp cleanup
   }
   throw lastErr;
 }
@@ -833,7 +821,6 @@ function maskProxyUrlForError(raw: string): string {
         return `${parsed.protocol}//${auth}@${parsed.host}${suffix}`;
       }
     } catch {
-      // fall through
     }
   }
   return trimmed.replace(/(\/\/|^)([^/\s]+)@/g, '$1***@');
@@ -975,7 +962,6 @@ function normalizeProxyPoolNodesLocal(
       const u = new URL(check.normalized);
       defaultName = u.host || defaultName;
     } catch {
-      // keep defaultName
     }
     const name = rawName || defaultName;
 
@@ -1082,6 +1068,7 @@ export class PluginStore {
           proxyEnabled,
           proxyPool: [],
           proxyPoolStrategy: 'per_account',
+          assignTransport: 'mcp_first',
           uiMode: 'live',
           pollIntervalSec: 30,
           idleAlertMinutes: 15,
@@ -1094,6 +1081,10 @@ export class PluginStore {
           raceNotifySound: true,
         };
         writeJsonIfAbsent(this.configPath, initialConfig);
+        try {
+          fs.chmodSync(this.configPath, 0o600);
+        } catch {
+        }
       }
       if (!fs.existsSync(this.leasesPath)) {
         writeJsonIfAbsent(this.leasesPath, {});
@@ -1109,7 +1100,6 @@ export class PluginStore {
         try {
           fs.chmodSync(this.runtimeSessionsPath, 0o600);
         } catch {
-          // Windows may ignore POSIX permission bits
         }
       }
       if (!fs.existsSync(this.hubSecretsPath)) {
@@ -1125,7 +1115,6 @@ export class PluginStore {
         try {
           fs.chmodSync(this.hubSecretsPath, 0o600);
         } catch {
-          // Windows may ignore POSIX permission bits
         }
       }
     })().catch((err) => {
@@ -1144,6 +1133,7 @@ export class PluginStore {
       proxyEnabled: typeof raw.proxyEnabled === 'boolean' ? raw.proxyEnabled : false,
       proxyPool: normalizeProxyPoolNodesLocal(raw.proxyPool),
       proxyPoolStrategy: normalizeProxyPoolStrategy(raw.proxyPoolStrategy, 'per_account'),
+      assignTransport: normAssignTransport(raw.assignTransport, 'mcp_first'),
       uiMode: 'live',
       pollIntervalSec: normalizePollIntervalSec(raw.pollIntervalSec, 30),
       idleAlertMinutes:
@@ -1203,6 +1193,7 @@ export class PluginStore {
         proxyEnabled: typeof patch.proxyEnabled === 'boolean' ? patch.proxyEnabled : current.proxyEnabled,
         proxyPool: nextProxyPool,
         proxyPoolStrategy: normalizeProxyPoolStrategy(patch.proxyPoolStrategy, current.proxyPoolStrategy),
+        assignTransport: normAssignTransport(patch.assignTransport, current.assignTransport),
         uiMode: 'live',
         pollIntervalSec: nextPoll,
         idleAlertMinutes:
@@ -1230,7 +1221,7 @@ export class PluginStore {
         raceNotifySound:
           typeof patch.raceNotifySound === 'boolean' ? patch.raceNotifySound : current.raceNotifySound,
       };
-      writeJsonAtomic(this.configPath, next);
+      writeJsonAtomic(this.configPath, next, { mode: 0o600 });
       return next;
     });
   }
@@ -1686,7 +1677,6 @@ export class PluginStore {
     });
   }
 
-  /** Renew reservedUntil on READY cards still reserved for the same owner. */
   async renewReadyReservations(
     endpoints: string[],
     owner: string,
@@ -1815,10 +1805,6 @@ export class PluginStore {
     });
   }
 
-  /**
-   * Persist per-endpoint keep-alive preference in leases.json without mutating
-   * ownership/state markers so Ghost GPUs preserve their [?] ghost identity.
-   */
   async setLeaseKeepAlive(
     endpoint: string,
     enabled: boolean,
@@ -1891,12 +1877,10 @@ export class PluginStore {
         }
         if (eligibleMap) {
           if (!(endpoint in eligibleMap)) {
-            // Lease was created AFTER the caller's listAssignments snapshot began -> preserve it
             continue;
           }
           const currentStamp = entry.updatedAt || entry.createdAt || '';
           if (currentStamp !== eligibleMap[endpoint]) {
-            // Lease was updated/re-registered after snapshot -> preserve it
             continue;
           }
         }
@@ -1933,11 +1917,6 @@ export class PluginStore {
     return found ? toPublicTask(found) : null;
   }
 
-  /**
-   * Zero-token ETA tracking. MUST be called inside the `tasks` domain lock (upsertTask / updateTask).
-   * Stamps step timings, advances the internal sample window, computes `autoEta`, and records
-   * per-agent history calibration when a task completes.
-   */
   private applyAutoEta(
     existing: PoolTask | undefined,
     task: PoolTask,
@@ -2284,7 +2263,6 @@ export class PluginStore {
     });
   }
 
-  // ---- Runtime Sessions (Persistent Control -> Data Plane Connection Map) ----
 
   async getRuntimeSession(endpoint: string): Promise<RuntimeSessionRecord | null> {
     await this.ensureInitialized();
@@ -2459,7 +2437,6 @@ export class PluginStore {
     });
   }
 
-  // ---- Persistent Keep-Alive State & Spawn Coordination ----
 
   private emptyKeepAliveState(): PersistedKeepAliveState {
     return {
@@ -2602,7 +2579,6 @@ export class PluginStore {
     });
   }
 
-  // ---- HuggingFace Token Vault & Injection Settings ----
 
   private normalizeHubSettingsRaw(raw: Partial<HubInjectionSettings> | undefined): HubInjectionSettings {
     const hfHomeRaw = typeof raw?.hfHomeDir === 'string' ? raw.hfHomeDir.trim() : '';

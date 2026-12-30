@@ -38,6 +38,7 @@ export interface WonCardSummary {
   accelerator: string;
   machineShape: 'High-RAM' | 'Standard';
   vramGb: number | null;
+  transport?: 'mcp' | 'v1beta';
   reservedFor?: string;
   reservedUntil?: string;
   legacyConfigDir?: string;
@@ -996,7 +997,6 @@ export class RaceManager {
     if (hasStaleActive && !this.pruneInFlight) {
       this.pruneInFlight = true;
       void this.mutateRaceState(() => {
-        // prunes stale activeJobs into recentJobs under lock
       })
         .catch(() => {})
         .finally(() => {
@@ -1082,7 +1082,6 @@ export class RaceManager {
       try {
         listener(raceId);
       } catch {
-        // ignore listener errors
       }
     }
   }
@@ -1158,7 +1157,6 @@ export class RaceManager {
       pollHandle = setInterval(checkNow, remotePollMs);
       pollHandle.unref?.();
 
-      // Re-check immediately in case state transitioned before listener registration.
       checkNow();
     });
   }
@@ -1230,7 +1228,6 @@ export class RaceManager {
       if (!rec || !this.isRecordLive(rec, this.nowFn())) {
         if (rec && !this.isRecordLive(rec, this.nowFn())) {
           await this.mutateRaceState(() => {
-            // prunes stale job into recentJobs
           });
         }
         return this.getSnapshot(raceId);
@@ -1467,7 +1464,6 @@ export class RaceManager {
       stopPollTimer: null,
     };
 
-    // Atomically check & reserve disjoint accounts across processes
     await this.mutateRaceState((state, nowMs) => {
       const busyByAccountId = new Map<string, PersistedActiveRaceRecord>();
       for (const rec of Object.values(state.activeJobs)) {
@@ -1590,8 +1586,6 @@ export class RaceManager {
               hasListRuntimeSpecs ? apiExt.listRuntimeSpecs!(meta.id) : Promise.resolve(null),
             ]);
 
-            // P0-1: Never fall back to an empty baseline when listAssignments fails;
-            // doing so would allow cleanup to unassign existing production GPUs.
             if (assignmentsSettled.status === 'rejected') {
               preflightFailureCount += 1;
               const errMsg =
@@ -1681,9 +1675,6 @@ export class RaceManager {
 
       await preflightBatch(reservedCandidates);
 
-      // Progressive preflight backfill when maxAccounts sliced before balance/entitlement checks:
-      // if any initially reserved accounts turned out to be 0-CU, non-entitled, or failed preflight,
-      // release their locks immediately and reserve replacements from remaining free accounts.
       while (!localJob.userStopped && maxAccounts !== undefined && !input.accountId) {
         const usablePrepared = preparedAll.filter(isUsablePrepared);
         if (usablePrepared.length >= maxAccounts) {
@@ -1813,7 +1804,6 @@ export class RaceManager {
         return cloneSnapshot(localJob.snapshot, false);
       }
 
-      // Shrink lockedAccountIds to only activeAccounts so skipped accounts are immediately available
       const finalLockedIds = activeAccounts.map((a) => a.meta.id);
       const skippedCount = preflightWarnings.length - (busySkippedLabels.length > 0 ? 1 : 0);
       const liveNowIso = new Date(this.nowFn()).toISOString();
@@ -2188,7 +2178,6 @@ export class RaceManager {
           void this.pushJobSnapshotMilestone(job).catch(() => {});
         }
       } catch {
-        // notification errors must never interrupt race execution
       }
     };
 
@@ -2268,7 +2257,6 @@ export class RaceManager {
       let pendingNotebookHash: string | undefined;
       let lanePendingRuntimeName: string | undefined;
 
-      // Preserve PRIORITY_ORDER on initial launch while fanning accounts across the queue window
       const specBaseStagger =
         this.launchStaggerMaxMs === 0
           ? 0
@@ -2440,7 +2428,6 @@ export class RaceManager {
               pacer.epoch += 1;
             }
 
-            // Deduplicate concurrent workers hitting 429 in the same wave so streak is incremented once per wave
             const prev429At = laneLast429At.get(laneKey);
             const sameWave =
               prev429At !== undefined && ts - prev429At < this.rateLimitWaveWindowMs;
@@ -2489,7 +2476,6 @@ export class RaceManager {
 
           if (result.code === 'NETWORK_ERROR') {
             networkErrorCount += 1;
-            // Do NOT reset lane429Streak, call recordCleanOutcome, or shorten cooldown
             const [netMin, netMax] = this.networkErrorDelayRangeMs;
             const netDelay = this.jittered(
               Math.min(8000, Math.round(netMin * Math.max(1, pacer.paceMultiplier))),
@@ -2512,7 +2498,6 @@ export class RaceManager {
             continue;
           }
 
-          // NO_CAPACITY (503 / empty outcome): separate normal ~31s queueing from fast-reject soft risk-control
           lane429Streak.set(laneKey, 0);
           laneLast429At.delete(laneKey);
 
@@ -2527,7 +2512,6 @@ export class RaceManager {
             accountStat.fastRejects += 1;
             pacer.cleanStreak = 0;
 
-            // Sustained consecutive fast-rejects indicate account-level soft lock: circuit-break this account
             if (
               this.fastRejectRetireThreshold > 0 &&
               pacer.fastRejectStreak >= this.fastRejectRetireThreshold
@@ -2619,7 +2603,6 @@ export class RaceManager {
             continue;
           }
 
-          // Normal slow-503 (~31s server-side queue): preserve per-account concurrency & only gently smooth delay
           pacer.fastRejectStreak = Math.max(0, pacer.fastRejectStreak - 1);
           const slowLevel = Math.floor(pacer.noCapacityStreak / this.noCapacityStreakStep);
 
@@ -2658,7 +2641,6 @@ export class RaceManager {
           continue;
         }
 
-        // Allocation succeeded
         const resolvedPendingRn = result.runtimeName || lanePendingRuntimeName;
         if (resolvedPendingRn) {
           ambiguousPendingOps.delete(`${accountId}:${resolvedPendingRn}`);
@@ -2708,7 +2690,6 @@ export class RaceManager {
           continue;
         }
 
-        // Synchronous atomic reservation guard before async disk I/O
         if (signal.aborted || claimedCount >= targetCount) {
           discardedByThisRace.add(result.endpoint);
           await releaseExtraEndpoint(accountId, result.endpoint, '多余并发', result.runtimeName);
@@ -2732,9 +2713,10 @@ export class RaceManager {
         const resolvedVram = verified.verified
           ? (verified.vramGb ?? defaultVramForAccelerator(result.accelerator, result.machineShape))
           : null;
+        const transportTag = result.transport ? ` [${result.transport === 'mcp' ? 'MCP' : 'v1beta'}]` : '';
         const cardNote = verified.verified
-          ? `${selection.label} 并发抢卡待用`
-          : `${selection.label} 并发抢卡待用（显存未确认，请核实是否为 ${spec.vramGb}G）`;
+          ? `${selection.label} 并发抢卡待用${transportTag}`
+          : `${selection.label} 并发抢卡待用${transportTag}（显存未确认，请核实是否为 ${spec.vramGb}G）`;
 
         if (!verified.verified) {
           addWarning(
@@ -2839,6 +2821,7 @@ export class RaceManager {
           accelerator: result.accelerator,
           machineShape: result.machineShape,
           vramGb: resolvedVram,
+          ...(result.transport ? { transport: result.transport } : {}),
           ...(reservedFor && reservedUntil ? { reservedFor, reservedUntil } : {}),
           ...(legacyConfigDir ? { legacyConfigDir } : {}),
         };
@@ -2928,7 +2911,6 @@ export class RaceManager {
       ]);
     }
 
-    // Double-pass orphan cleanup across all touched accounts (with anti-friendly-fire guards)
     job.snapshot.status = 'cleaning';
     job.snapshot.statusMessage = '正在双轮核验清尾…';
     await this.pushJobSnapshotMilestone(job);
@@ -3001,7 +2983,6 @@ export class RaceManager {
               await apiExt.unassignByRuntimeName(op.accountId, op.runtimeName);
               await this.untrackPendingOperation(op.accountId, op.runtimeName);
             } catch {
-              // Keep in persisted pendingOperations for post-grace stale reconciliation
             }
           }
         }

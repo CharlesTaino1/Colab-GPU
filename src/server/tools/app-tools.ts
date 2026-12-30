@@ -47,6 +47,7 @@ const zOptBool = zBool.optional();
 const zOptNum = z.number().optional();
 const proxyNodeInputSchema = z.object({ id: zOptStr, name: zOptStr, url: zStr, enabled: zOptBool });
 const proxyPoolStrategySchema = z.enum(['per_account', 'fastest', 'round_robin']);
+const assignTransportSchema = z.enum(['mcp_first', 'mcp_only', 'v1beta_only']);
 
 function getVisibleRacesSafe(racer?: RaceManager): RaceJobSnapshot[] {
   if (!racer) return [];
@@ -188,6 +189,7 @@ export function registerAppOnlyTools(
       proxyEnabled: zOptBool,
       proxyPool: z.array(proxyNodeInputSchema).optional(),
       proxyPoolStrategy: proxyPoolStrategySchema.optional(),
+      assignTransport: assignTransportSchema.optional(),
       pollIntervalSec: zOptNum,
       idleAlertMinutes: zOptNum,
       defaultKeepAlive: zOptBool,

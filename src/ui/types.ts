@@ -8,6 +8,7 @@ export type GpuCandidateId = 'T4' | 'L4' | 'A100_40' | 'A100_80' | 'H100' | 'G4'
 export type VramTierGb = 16 | 24 | 40 | 80 | 96;
 
 export type ProxyPoolStrategy = 'per_account' | 'fastest' | 'round_robin';
+export type AssignTransportMode = 'mcp_first' | 'mcp_only' | 'v1beta_only';
 
 export interface ProxyNodeConfig {
   id: string;
@@ -46,6 +47,7 @@ export interface PluginConfig {
   proxyEnabled: boolean;
   proxyPool?: ProxyNodeConfig[];
   proxyPoolStrategy?: ProxyPoolStrategy;
+  assignTransport?: AssignTransportMode;
   uiMode: UiMode;
   pollIntervalSec: number;
   idleAlertMinutes: number;
@@ -150,7 +152,6 @@ export interface RuntimeView {
   ownerNote: string;
   lastExecutionAt: string | null;
   resources: RuntimeResources | null;
-  // UI-tracked process state
   uptimeSec?: number;
   hourlyRate?: number;
   keepAliveEnabled?: boolean;
@@ -342,6 +343,7 @@ export interface WonCardSummary {
   accelerator: string;
   machineShape: 'High-RAM' | 'Standard';
   vramGb: number | null;
+  transport?: 'mcp' | 'v1beta';
   reservedFor?: string;
   reservedUntil?: string;
 }
