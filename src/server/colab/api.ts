@@ -88,6 +88,7 @@ export type AssignErrorCode =
   | 'DENYLISTED'
   | 'NOT_ENTITLED'
   | 'AUTH_ERROR'
+  | 'MCP_UNAVAILABLE'
   | 'UPSTREAM_TIMEOUT'
   | 'NETWORK_ERROR'
   | 'ERROR';
@@ -608,7 +609,7 @@ function mcpFail(res: Extract<McpOut, { ok: false }>, pHash: () => string): Assi
   const all = `${msg} ${raw}`;
   const b = { ok: false as const, status: st, retryAfterMs: ra };
   if (st === 401 || AUTH_RE.test(all) || /UNAUTHENTICATED|servicelogin/i.test(all) || hasHost(raw, 'accounts.google.com')) return { ...b, code: 'AUTH_ERROR', message: M_AUTH401 };
-  if (!DENY_RE.test(all) && !QUOTA_RE.test(all) && st !== 412 && (MCP_RATE_RE.test(all) || /sorry/i.test(raw))) return { ...b, code: 'RATE_LIMITED', message: `限流 (${st === 200 ? 429 : st || 429})` };
+  if (!DENY_RE.test(all) && !QUOTA_RE.test(all) && st !== 412 && (MCP_RATE_RE.test(all) || (msg === 'MCP invalid' && /sorry/i.test(raw)))) return { ...b, code: 'RATE_LIMITED', message: `限流 (${st === 200 ? 429 : st || 429})` };
   const isTm = st === 502 || st === 503 || st === 504 || TIMEOUT_RE.test(msg) || MCP_DEADLINE_RE.test(msg);
   const hit = classifyErr(st, parseRpc(rpcFromText(raw), all), raw, isTm);
   if (hit.code === 'ERROR' || (isTm && hit.code === 'NO_CAPACITY' && !CAP_RE.test(all) && !MCP_NO_CAP_RE.test(all))) {
@@ -1135,7 +1136,8 @@ export class ColabApiClient {
     if (isPendingMcp || (mode !== 'v1beta_only' && !hasPend && !skipMcp)) {
       const r = await assignViaMcp(c, accountId, opts, shape, isPendingMcp ? rawReq : undefined);
       if (typeof r !== 'string') return r;
-      if (mode === 'mcp_only') return { ok: false, code: 'ERROR', status: 501, message: `官方 Colab MCP 不可用: ${scrubSecretsFromText(r)}` };
+      if (mode === 'mcp_only') return { ok: false, code: 'MCP_UNAVAILABLE', status: 501, message: `官方 MCP 不可用: ${scrubSecretsFromText(r)}` };
+      if (isPendingMcp) return { ok: false, code: 'ERROR', status: 503, message: `官方 MCP 重入失败: ${scrubSecretsFromText(r)}`, ambiguousPost: true };
       if (opts.signal?.aborted) return CANCELLED_ASSIGN;
     }
 

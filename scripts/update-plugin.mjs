@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-/**
- * Standalone CLI updater for Colab GPU (agy-colab).
- *
- * Works both from a source repository (`npm run update:plugin`) and directly inside an
- * installed portable plugin directory (`node ~/.gemini/config/plugins/agy-colab/update-plugin.mjs`).
- *
- * Security invariants:
- * - Never touches `${PLUGIN_DATA}` (`~/.gemini/antigravity/plugin_data/agy-colab`).
- * - Mandatory SHA-256 verification against the release `SHA256SUMS.txt` (fail-closed).
- * - Zip-Slip / path-traversal & symbolic-link rejection before/after extraction.
- * - Symlink/Windows-junction-safe swap with automatic rollback on failure.
- * - Refuses to overwrite a source repository checkout (`.git` or `src/`).
- */
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -534,7 +521,6 @@ function swapBundleWithRollback(bundleDir, targetDir, expectedVersion) {
             });
           }
         } catch {
-          // best-effort rollback for remaining entries
         }
       }
       throw applyErr;
@@ -582,7 +568,6 @@ async function createHttpClient(proxyUrl, targetDir) {
       undiciMod = await import(spec);
       if (undiciMod?.ProxyAgent && undiciMod?.fetch) break;
     } catch {
-      // try next location
     }
   }
   if (!undiciMod?.ProxyAgent || !undiciMod?.fetch) {
@@ -760,7 +745,7 @@ function parseCliArgs(argv) {
     targetDir: (process.env.AGY_COLAB_INSTALL_DIR || '').trim() || defaultTargetDir,
     version: '',
     proxy: '',
-    repo: (process.env.AGY_COLAB_UPDATE_REPO || '').trim() || DEFAULT_REPO,
+    repo: (process.env.AGY_COLAB_UPDATE_REPO || '').trim(),
     apiBase: (process.env.AGY_COLAB_UPDATE_API_BASE || '').trim() || DEFAULT_API_BASE,
     webBase: (process.env.AGY_COLAB_UPDATE_WEB_BASE || '').trim() || '',
   };
@@ -813,7 +798,16 @@ export async function runCliUpdate(options) {
     installedVersion = cleanVersion(manifest.version || '0.0.0');
   }
 
-  const repo = options.repo || DEFAULT_REPO;
+  const readMcpRepo = () => {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(path.join(targetDir, 'mcp_config.json'), 'utf8'));
+      const v = cfg?.mcpServers?.['agy-colab']?.env?.AGY_COLAB_UPDATE_REPO;
+      return typeof v === 'string' ? v.trim() : '';
+    } catch {
+      return '';
+    }
+  };
+  const repo = options.repo || readMcpRepo() || DEFAULT_REPO;
   const apiBase = (options.apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
   const allowLocalhost = isLocalhostUrl(apiBase);
   const webBase = (options.webBase || (allowLocalhost ? apiBase : DEFAULT_WEB_BASE)).replace(/\/+$/, '');

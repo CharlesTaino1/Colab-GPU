@@ -2489,16 +2489,18 @@ export class RaceManager {
             continue;
           }
 
-          if (result.code === 'ERROR') {
-            if (result.status === 501) {
-              retireAccount(accountId, accountStat, mcpUnavailableAccounts, 'mcp_unavailable');
-              if (!signal.aborted) {
-                job.snapshot.statusMessage = result.message || '官方 MCP 不可用';
-              }
-              break;
+          if (result.code === 'MCP_UNAVAILABLE') {
+            retireAccount(accountId, accountStat, mcpUnavailableAccounts, 'mcp_unavailable');
+            if (!signal.aborted) {
+              job.snapshot.statusMessage = result.message || '官方 MCP 不可用';
             }
-            if (!signal.aborted && result.message) {
-              job.snapshot.statusMessage = result.message;
+            break;
+          }
+
+          if (result.code === 'ERROR') {
+            if (!signal.aborted && job.snapshot.wonCount === 0 && result.message) {
+              const brief = result.message.replace(/\s+/g, ' ').trim().slice(0, 120);
+              job.snapshot.statusMessage = `${acct.meta.label} 分配出错：${brief}`;
             }
             const [minDelay, maxDelay] = this.noCapacityDelayRangeMs;
             const errDelay = this.jittered(

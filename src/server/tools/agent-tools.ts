@@ -55,6 +55,8 @@ export interface RegisterAgentToolsOptions {
 const DEFAULT_TASK_PING_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'task-ping.mjs');
 const DEFAULT_COLAB_RUN_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'colab-run.mjs');
 
+const zStr = z.string();
+const zNum = z.number();
 const raceGpuSpecSchema = z.enum(['T4', 'L4', 'A100_40', 'A100_80', 'H100', 'G4']);
 
 function isRaceActive(race: RaceJobSnapshot | null): boolean {
@@ -64,11 +66,14 @@ function isRaceActive(race: RaceJobSnapshot | null): boolean {
 function getActiveRacesSafe(racer?: RaceManager): RaceJobSnapshot[] {
   if (!racer) return [];
   const ext = racer as Partial<RaceManager>;
-  if (typeof ext.getActiveSnapshots === 'function') {
-    return ext.getActiveSnapshots();
-  }
-  const snap = racer.getSnapshot();
-  return snap && isRaceActive(snap) ? [snap] : [];
+  const raw =
+    typeof ext.getActiveSnapshots === 'function'
+      ? ext.getActiveSnapshots()
+      : (() => {
+          const snap = racer.getSnapshot();
+          return snap && isRaceActive(snap) ? [snap] : [];
+        })();
+  return raw.map((r) => sanitizeRaceSnapshot(r)).filter((r): r is RaceJobSnapshot => Boolean(r));
 }
 
 function getVisibleRacesSafe(racer?: RaceManager): RaceJobSnapshot[] {
@@ -116,6 +121,7 @@ function formatRaceSummary(
     const nowMs = Date.now();
     for (const c of race.wonCards) {
       const vramPart = c.vramGb != null ? ` ${c.vramGb}G` : '';
+      const trPart = c.transport ? ` [${c.transport === 'mcp' ? 'MCP' : 'v1beta'}]` : '';
       const resUntilMs = c.reservedUntil ? Date.parse(c.reservedUntil) : NaN;
       const resPart =
         c.reservedFor && Number.isFinite(resUntilMs) && resUntilMs > nowMs
@@ -123,7 +129,7 @@ function formatRaceSummary(
           : '';
       const dirPart = c.legacyConfigDir ? ` | COLAB_CLI_CONFIG_DIR=${c.legacyConfigDir}` : '';
       lines.push(
-        `  * [${c.sessionName}] ${c.accelerator}${vramPart} (${c.machineShape}) | account=${c.accountLabel} | endpoint=${c.endpoint}${resPart}${dirPart}`
+        `  * [${c.sessionName}] ${c.accelerator}${vramPart}${trPart} (${c.machineShape}) | account=${c.accountLabel} | endpoint=${c.endpoint}${resPart}${dirPart}`
       );
     }
     if (!options?.skipClaimHint) {
@@ -569,7 +575,6 @@ export function registerAgentTools(
             machineShape: liveShape,
           });
         } catch {
-          // Non-fatal: lease is already committed in PluginStore.
         }
       }
 
@@ -795,7 +800,7 @@ export function registerAgentTools(
       title: 'Colab Status Summary',
       description: 'Get live CU balances, hourly burn rates, active GPUs, VRAM usage, and any [?] ghost GPUs across accounts.',
       inputSchema: {
-        accountId: z.string().optional(),
+        accountId: zStr.optional(),
       },
     },
     async (args) => {
@@ -934,9 +939,7 @@ export function registerAgentTools(
         }
       }
 
-      const activeRaces = getActiveRacesSafe(racer)
-        .map((r) => sanitizeRaceSnapshot(r))
-        .filter((r): r is RaceJobSnapshot => Boolean(r));
+      const activeRaces = getActiveRacesSafe(racer);
       const activeRace = activeRaces[0] ?? sanitizeRaceSnapshot(racer?.getSnapshot() ?? null);
       for (const ar of activeRaces) {
         const ownerPart = ar.owner ? ` owner=${ar.owner}` : '';
@@ -985,9 +988,9 @@ export function registerAgentTools(
       description:
         'List active Colab GPUs in READY (待用) state that are pre-allocated and available for an Agent to claim and run tasks on.',
       inputSchema: {
-        minVramGb: z.number().optional(),
-        accountId: z.string().optional(),
-        owner: z.string().min(1).optional(),
+        minVramGb: zNum.optional(),
+        accountId: zStr.optional(),
+        owner: zStr.min(1).optional(),
       },
     },
     async (args) => {
@@ -1075,15 +1078,15 @@ export function registerAgentTools(
       description:
         'Atomically claim 1 to 4 READY (待用) Colab GPU cards for an Agent task in one call, marking them in_use and returning full connection details (endpoint, sessionName, COLAB_CLI_CONFIG_DIR / legacyConfigDir, region, accountId, tokenExpiresInSeconds; structuredContent also includes proxyUrl & proxyToken). Fast-path skips full dashboard probing when explicit endpoint(s)/sessionName(s) already exist in local leases.',
       inputSchema: {
-        endpoint: z.string().optional(),
-        endpoints: z.array(z.string().min(1)).min(1).max(AGENT_RACE_MAX_COUNT).optional(),
-        sessionName: z.string().optional(),
-        sessionNames: z.array(z.string().min(1)).min(1).max(AGENT_RACE_MAX_COUNT).optional(),
-        minVramGb: z.number().optional(),
-        count: z.number().int().min(1).max(AGENT_RACE_MAX_COUNT).optional(),
-        accountId: z.string().min(1).optional(),
-        owner: z.string().min(1),
-        note: z.string().optional(),
+        endpoint: zStr.optional(),
+        endpoints: z.array(zStr.min(1)).min(1).max(AGENT_RACE_MAX_COUNT).optional(),
+        sessionName: zStr.optional(),
+        sessionNames: z.array(zStr.min(1)).min(1).max(AGENT_RACE_MAX_COUNT).optional(),
+        minVramGb: zNum.optional(),
+        count: zNum.int().min(1).max(AGENT_RACE_MAX_COUNT).optional(),
+        accountId: zStr.min(1).optional(),
+        owner: zStr.min(1),
+        note: zStr.optional(),
       },
     },
     async (args) => {
@@ -1117,8 +1120,8 @@ export function registerAgentTools(
       description:
         'Refresh the runtime proxy token for an active Colab GPU endpoint, record freshness in the background keep-alive manager, and sync sessions.json (preserving kernel_id/session_id/running). Background auto-renewal already refreshes claimed/ready cards ~15m before expiry.',
       inputSchema: {
-        endpoint: z.string().min(1),
-        accountId: z.string().optional(),
+        endpoint: zStr.min(1),
+        accountId: zStr.optional(),
       },
     },
     async (args) => {
@@ -1241,7 +1244,7 @@ export function registerAgentTools(
       description:
         'Release a claimed Colab GPU back to READY (待用) standby pool, adopt an unregistered [GHOST] / Web-UI GPU into READY (syncing proxy session & enabling keep-alive), or stop/unassign it completely.',
       inputSchema: {
-        endpoint: z.string(),
+        endpoint: zStr,
         action: z
           .enum(['ready', 'release_to_ready', 'stop'])
           .optional()
@@ -1549,9 +1552,7 @@ export function registerAgentTools(
       }
 
       const sanitized = sanitizeRaceSnapshot(race);
-      const activeRaces = getActiveRacesSafe(racer)
-        .map((r) => sanitizeRaceSnapshot(r))
-        .filter((r): r is RaceJobSnapshot => Boolean(r));
+      const activeRaces = getActiveRacesSafe(racer);
 
       let text = formatRaceSummary(sanitized);
       let extraStructured: Record<string, unknown> = {};
@@ -1650,9 +1651,7 @@ export function registerAgentTools(
       }
 
       const race = sanitizeRaceSnapshot(rawRace);
-      const activeRaces = getActiveRacesSafe(racer)
-        .map((r) => sanitizeRaceSnapshot(r))
-        .filter((r): r is RaceJobSnapshot => Boolean(r));
+      const activeRaces = getActiveRacesSafe(racer);
 
       let text =
         !targetRaceId && activeRaces.length > 1
@@ -1716,9 +1715,7 @@ export function registerAgentTools(
 
       const existingById = raceId ? sanitizeRaceSnapshot(racer.getSnapshot(raceId)) : null;
       if (raceId && existingById && !isRaceActive(existingById)) {
-        const activeRaces = getActiveRacesSafe(racer)
-          .map((r) => sanitizeRaceSnapshot(r))
-          .filter((r): r is RaceJobSnapshot => Boolean(r));
+        const activeRaces = getActiveRacesSafe(racer);
         return {
           content: [{ type: 'text', text: `抢卡任务 [${raceId}] 已结束，未中断其他任务。\n${formatRaceSummary(existingById)}` }],
           structuredContent: {
@@ -1757,9 +1754,7 @@ export function registerAgentTools(
       }
 
       const sanitized = sanitizeRaceSnapshot(race);
-      const activeRaces = getActiveRacesSafe(racer)
-        .map((r) => sanitizeRaceSnapshot(r))
-        .filter((r): r is RaceJobSnapshot => Boolean(r));
+      const activeRaces = getActiveRacesSafe(racer);
       return {
         content: [{ type: 'text', text: formatRaceSummary(sanitized) }],
         structuredContent: {
@@ -1776,25 +1771,25 @@ export function registerAgentTools(
   const stepStatusSchema = z.enum(['pending', 'running', 'done', 'failed']);
 
   const taskStepInputSchema = z.object({
-    id: z.string().optional(),
-    name: z.string().min(1),
+    id: zStr.optional(),
+    name: zStr.min(1),
     status: stepStatusSchema.optional(),
-    note: z.string().optional(),
-    minVramGb: z.number().positive().optional(),
-    assignedGpu: z.string().optional(),
-    assignedEndpoint: z.string().optional(),
-    estMinutes: z.number().positive().optional(),
+    note: zStr.optional(),
+    minVramGb: zNum.positive().optional(),
+    assignedGpu: zStr.optional(),
+    assignedEndpoint: zStr.optional(),
+    estMinutes: zNum.positive().optional(),
   });
 
   const stepPatchSchema = z.object({
-    id: z.string().optional(),
-    index: z.number().int().min(0).optional(),
-    name: z.string().optional(),
+    id: zStr.optional(),
+    index: zNum.int().min(0).optional(),
+    name: zStr.optional(),
     status: stepStatusSchema.optional(),
-    note: z.string().optional(),
-    assignedGpu: z.string().optional(),
-    assignedEndpoint: z.string().nullable().optional(),
-    estMinutes: z.number().positive().optional(),
+    note: zStr.optional(),
+    assignedGpu: zStr.optional(),
+    assignedEndpoint: zStr.nullable().optional(),
+    estMinutes: zNum.positive().optional(),
   });
 
   const formatTaskEtaLabel = (task: {
@@ -1816,17 +1811,17 @@ export function registerAgentTools(
       description:
         'Drop a negotiated task agreed between the user and Agent into the Colab Task Pool for live progress display and ETA-aware idle-burn watchdog protection. REQUIRED: report realistic estimatedMinutes (> 0) once; the plugin then auto-calibrates the ETA locally at zero token cost (tqdm / AGY_PROGRESS log lines via `colab-run logs --follow --task-id`, step timings, progress rate, per-agent history), so do NOT spend turns re-estimating. Bind GPUs via assignedEndpoints/assignedEndpoint and optional step.assignedEndpoint. Use the returned zero-token `taskPingCommand` (`task-ping.mjs`) from remote/background scripts so progress stays fresh without LLM timer turns.',
       inputSchema: {
-        id: z.string().optional(),
-        title: z.string().min(1),
-        summary: z.string().optional(),
-        sourceAgent: z.string().optional(),
+        id: zStr.optional(),
+        title: zStr.min(1),
+        summary: zStr.optional(),
+        sourceAgent: zStr.optional(),
         status: taskStatusSchema.optional(),
-        progress: z.number().min(0).max(100).optional(),
-        statusText: z.string().optional(),
-        assignedEndpoint: z.string().optional(),
-        assignedEndpoints: z.array(z.string().min(1)).optional(),
-        assignedGpu: z.string().optional(),
-        accountLabel: z.string().optional(),
+        progress: zNum.min(0).max(100).optional(),
+        statusText: zStr.optional(),
+        assignedEndpoint: zStr.optional(),
+        assignedEndpoints: z.array(zStr.min(1)).optional(),
+        assignedGpu: zStr.optional(),
+        accountLabel: zStr.optional(),
         estimatedMinutes: z
           .number()
           .positive()
@@ -1873,17 +1868,17 @@ export function registerAgentTools(
       description:
         'Event-driven update for progress, status, live statusText, ETA, bound GPUs, or step states of an existing Task Pool entry. Call on genuine phase transitions or completion — or use `task-ping.mjs` from shell/remote scripts for zero-token periodic updates.',
       inputSchema: {
-        id: z.string().min(1),
-        title: z.string().optional(),
-        summary: z.string().optional(),
-        sourceAgent: z.string().optional(),
+        id: zStr.min(1),
+        title: zStr.optional(),
+        summary: zStr.optional(),
+        sourceAgent: zStr.optional(),
         status: taskStatusSchema.optional(),
-        progress: z.number().min(0).max(100).optional(),
-        statusText: z.string().optional(),
-        assignedEndpoint: z.string().nullable().optional(),
-        assignedEndpoints: z.array(z.string().min(1)).nullable().optional(),
-        assignedGpu: z.string().nullable().optional(),
-        accountLabel: z.string().nullable().optional(),
+        progress: zNum.min(0).max(100).optional(),
+        statusText: zStr.optional(),
+        assignedEndpoint: zStr.nullable().optional(),
+        assignedEndpoints: z.array(zStr.min(1)).nullable().optional(),
+        assignedGpu: zStr.nullable().optional(),
+        accountLabel: zStr.nullable().optional(),
         estimatedMinutes: z
           .number()
           .positive()
@@ -1956,7 +1951,7 @@ export function registerAgentTools(
       title: 'Remove Task from Colab Task Pool',
       description: 'Remove a cancelled or obsolete task from the Colab Task Pool by id.',
       inputSchema: {
-        id: z.string().min(1),
+        id: zStr.min(1),
       },
     },
     async (args) => {
@@ -1973,7 +1968,6 @@ export function registerAgentTools(
     }
   );
 
-  // ---- Native Colab Data-Plane Tools (v1.3.2) ----
 
   server.registerTool(
     'colab_exec',
@@ -1982,8 +1976,8 @@ export function registerAgentTools(
       description:
         'Execute Python or bash shell code directly inside an active claimed Colab GPU runtime over the Colab Jupyter proxy/WebSocket data plane (no colab-cli required). Supports persistent stateful Python variables, isolated shell execution on a companion kernel, detached background jobs (background=true returning jobId/logPath), and silent HuggingFace credential injection (never exposing raw HF tokens).',
       inputSchema: {
-        endpoint: z.string().min(1).describe('Colab GPU runtime endpoint (e.g. m-s-xxxxx).'),
-        code: z.string().min(1).describe('Python code (mode="python") or bash command (mode="shell") to execute.'),
+        endpoint: zStr.min(1).describe('Colab GPU runtime endpoint (e.g. m-s-xxxxx).'),
+        code: zStr.min(1).describe('Python code (mode="python") or bash command (mode="shell") to execute.'),
         mode: z.enum(['python', 'shell']).optional().describe('Execution mode: "python" (default) or "shell".'),
         background: z
           .boolean()
@@ -1996,9 +1990,9 @@ export function registerAgentTools(
           .max(300)
           .optional()
           .describe('Synchronous execution timeout in seconds (5-300, default 120).'),
-        cwd: z.string().optional().describe('Working directory inside the runtime (default "/content").'),
-        env: z.record(z.string(), z.string()).optional().describe('Additional environment variables.'),
-        jobId: z.string().optional().describe('Custom jobId when background=true.'),
+        cwd: zStr.optional().describe('Working directory inside the runtime (default "/content").'),
+        env: z.record(zStr, zStr).optional().describe('Additional environment variables.'),
+        jobId: zStr.optional().describe('Custom jobId when background=true.'),
         injectHf: z
           .boolean()
           .optional()
@@ -2056,11 +2050,11 @@ export function registerAgentTools(
       description:
         'Read incremental or tailed logs from a background job launched with colab_exec(background=true), long-poll (waitSec 0-45) until new bytes or exit without timer sleeps, or terminate the background process group with kill=true.',
       inputSchema: {
-        endpoint: z.string().min(1),
-        jobId: z.string().min(1),
-        tailLines: z.number().int().min(1).max(2000).optional(),
-        offsetBytes: z.number().int().min(0).optional(),
-        waitSec: z.number().int().min(0).max(45).optional(),
+        endpoint: zStr.min(1),
+        jobId: zStr.min(1),
+        tailLines: zNum.int().min(1).max(2000).optional(),
+        offsetBytes: zNum.int().min(0).optional(),
+        waitSec: zNum.int().min(0).max(45).optional(),
         kill: z.boolean().optional(),
       },
     },
@@ -2101,13 +2095,13 @@ export function registerAgentTools(
       description:
         'List directories, read/write remote text or base64 files, chunk-upload large local files, stream-download remote checkpoints/artifacts to local paths, mkdir, or delete files inside an active Colab GPU via Jupyter /api/contents & /files.',
       inputSchema: {
-        endpoint: z.string().min(1),
+        endpoint: zStr.min(1),
         action: z.enum(['ls', 'read', 'write', 'upload', 'download', 'delete', 'mkdir']),
-        remotePath: z.string().min(1).describe('Path inside the Colab container (e.g. "/content/train.py").'),
-        localPath: z.string().optional().describe('Required local file path for action="upload" or "download".'),
-        content: z.string().optional().describe('File content for action="write".'),
+        remotePath: zStr.min(1).describe('Path inside the Colab container (e.g. "/content/train.py").'),
+        localPath: zStr.optional().describe('Required local file path for action="upload" or "download".'),
+        content: zStr.optional().describe('File content for action="write".'),
         encoding: z.enum(['utf8', 'base64']).optional().describe('Encoding for "read" or "write" (default "utf8").'),
-        maxBytes: z.number().int().min(1024).max(4194304).optional().describe('Max bytes to read (default 262144).'),
+        maxBytes: zNum.int().min(1024).max(4194304).optional().describe('Max bytes to read (default 262144).'),
       },
     },
     async (args) => {
@@ -2209,10 +2203,10 @@ export function registerAgentTools(
       description:
         'List active Jupyter kernels on a Colab GPU runtime, ensure main/shell kernels exist, interrupt stuck execution, restart kernels, or force silent sync of Model Hub HuggingFace credentials into the runtime.',
       inputSchema: {
-        endpoint: z.string().min(1),
+        endpoint: zStr.min(1),
         action: z.enum(['list', 'interrupt', 'restart', 'ensure', 'sync_hf']),
         target: z.enum(['python', 'shell', 'all']).optional(),
-        hfProfile: z.string().optional().describe('Optional HuggingFace token ID or label for action="sync_hf".'),
+        hfProfile: zStr.optional().describe('Optional HuggingFace token ID or label for action="sync_hf".'),
       },
     },
     async (args) => {
@@ -2290,7 +2284,7 @@ export function registerAgentTools(
       description:
         'Mount the owning Google account\'s native Google Drive onto a claimed Colab GPU runtime (default /content/drive). If the Google account has already authorized Colab Drive access, mounts silently without user interaction. If first-time browser authorization is needed, returns status="auth_required" with authUrl, accountEmail (the exact Google account that must approve), and authSessionId; after the user approves in browser, call colab_mount_drive again with the same endpoint and authSessionId to finish mounting (or cancel: true to abort).',
       inputSchema: {
-        endpoint: z.string().min(1).describe('Target Colab runtime endpoint.'),
+        endpoint: zStr.min(1).describe('Target Colab runtime endpoint.'),
         mountPath: z
           .string()
           .optional()

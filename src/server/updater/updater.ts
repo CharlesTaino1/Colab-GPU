@@ -291,7 +291,6 @@ export function detectInstallMode(pluginRoot: string): InstallModeInfo {
       return { installMode: 'dev-link', canAutoUpdate: true, autoUpdateBlockedReason: null };
     }
   } catch {
-    // ignore missing node_modules
   }
   return { installMode: 'portable', canAutoUpdate: true, autoUpdateBlockedReason: null };
 }
@@ -547,7 +546,6 @@ export function swapBundleWithRollback(
         try {
           isDirectory = fs.statSync(dstPath).isDirectory();
         } catch {
-          // keep fallback
         }
         backups.push({ entry, existed: true, isSymlink: true, linkTarget, isDirectory });
       } else {
@@ -607,6 +605,15 @@ export function swapBundleWithRollback(
   }
 }
 
+function readMcpUpdateRepo(dir: string): string {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(dir, 'mcp_config.json'), 'utf8'))?.mcpServers?.['agy-colab']?.env?.AGY_COLAB_UPDATE_REPO;
+    return typeof v === 'string' ? v.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
 export class PluginUpdater {
   private readonly pluginRoot: string;
   private readonly currentVersion: string;
@@ -637,7 +644,10 @@ export class PluginUpdater {
     this.onRequestHotReload = options.onRequestHotReload;
     this.store = options.store;
     this.racer = options.racer;
-    const rawRepo = (options.repo ?? process.env.AGY_COLAB_UPDATE_REPO ?? DEFAULT_UPDATE_REPO).trim();
+    const rawRepo =
+      (options.repo ?? process.env.AGY_COLAB_UPDATE_REPO ?? '').trim() ||
+      readMcpUpdateRepo(this.pluginRoot) ||
+      DEFAULT_UPDATE_REPO;
     this.repo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rawRepo) ? rawRepo : DEFAULT_UPDATE_REPO;
     const rawBase = (options.apiBaseUrl ?? process.env.AGY_COLAB_UPDATE_API_BASE ?? DEFAULT_GITHUB_API_BASE)
       .trim()
@@ -694,12 +704,10 @@ export class PluginUpdater {
         diskVersion = cleanVersionString(raw.version);
       }
     } catch {
-      // ignore missing/unreadable plugin.json
     }
     try {
       diskBuildId = fs.statSync(path.join(this.pluginRoot, 'dist', 'server.mjs')).mtimeMs.toString(36);
     } catch {
-      // ignore missing dist/server.mjs
     }
     return { diskVersion, diskBuildId };
   }
