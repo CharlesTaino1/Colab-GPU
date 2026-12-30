@@ -2,6 +2,7 @@ import type {
   AccountSyncState,
   AccountView,
   ActiveRaceState,
+  AssignTransportMode,
   DashboardAlert,
   DashboardSnapshot,
   DetectedSubscriptionTier,
@@ -298,9 +299,17 @@ export function normalizeDashboardSnapshot(
   const rawKernelKeepAlive = raw?.config?.kernelKeepAlive;
   const rawRaceNotifyDesktop = raw?.config?.raceNotifyDesktop;
   const rawRaceNotifySound = raw?.config?.raceNotifySound;
+  const rawAssignTransport = raw?.config?.assignTransport;
+  const assignTransport: AssignTransportMode =
+    rawAssignTransport === 'mcp_first' ||
+    rawAssignTransport === 'mcp_only' ||
+    rawAssignTransport === 'v1beta_only'
+      ? rawAssignTransport
+      : fallbackConfig.assignTransport ?? 'mcp_first';
   const config: PluginConfig = {
     ...fallbackConfig,
     ...(raw?.config || {}),
+    assignTransport,
     uiMode: 'live',
     defaultKeepAlive:
       typeof rawDefaultKeepAlive === 'boolean'
@@ -341,7 +350,6 @@ export function normalizeDashboardSnapshot(
   const rawRuntimes = Array.isArray(raw?.runtimes) ? raw.runtimes : [];
   const rawAccounts = Array.isArray(raw?.accounts) ? raw.accounts : [];
 
-  // Single pass: normalize runtimes and index them by accountId for O(accounts + runtimes) assembly.
   const runtimes: RuntimeView[] = new Array(rawRuntimes.length);
   const runtimesByAccount = new Map<string, RuntimeView[]>();
   for (let i = 0; i < rawRuntimes.length; i++) {
@@ -765,7 +773,6 @@ export function mergeLiveSnapshotWithGuard(
       };
     }
 
-    // Explicitly fresh from server
     if (acct.status === 'ok' && acct.syncState !== 'stale') {
       tracker.failureStreaks[acct.id] = 0;
       return {
@@ -780,7 +787,6 @@ export function mergeLiveSnapshotWithGuard(
       };
     }
 
-    // Server already applied stale-while-revalidate fallback
     if (acct.status === 'ok' && acct.syncState === 'stale') {
       const staleTosRequired = Boolean(acct.gcpTosRequired || isClientGcpTosError(acct.lastSyncError));
       const streak = acct.consecutiveFailures ?? (tracker.failureStreaks[acct.id] || 0) + 1;
@@ -820,7 +826,6 @@ export function mergeLiveSnapshotWithGuard(
       };
     }
 
-    // Error state (either escalated by server, or raw error from pre-restart server)
     const streak =
       typeof acct.consecutiveFailures === 'number'
         ? acct.consecutiveFailures

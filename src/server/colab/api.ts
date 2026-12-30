@@ -39,7 +39,7 @@ const RATE_RE = /RATE_LIMIT_EXCEEDED|CAPTCHA|RECAPTCHA|UNUSUAL TRAFFIC|GOOGLE\.C
 const TIMEOUT_RE = /timeouterror|aborterror|请求超时|und_err_headers_timeout|und_err_body_timeout|timeout/i;
 const AUTH_RE = /invalid_grant|revoked|unauthorized_client|\(401\)| 401|缺少 refresh_token|授权已过期|重新登录|凭据已冻结/i;
 const MCP_UNAVAILABLE_RE = /METHOD NOT FOUND|UNKNOWN TOOL|TOOL .* NOT FOUND|NOT IMPLEMENTED/i;
-const MCP_DEADLINE_RE = /DEADLINE_EXCEEDED|UNAVAILABLE/i;
+const MCP_DEADLINE_RE = /DEADLINE_EXCEEDED|(?:^|[\s:(\[.])UNAVAILABLE(?=$|[\s:)\],])/;
 const MCP_NO_CAP_RE = /PRECONDITION/i;
 const MCP_RATE_RE = /RESOURCE_EXHAUSTED|RATE LIMIT|TOO MANY REQUESTS/i;
 const GRPC_CODES: Record<string, number> = {
@@ -548,7 +548,8 @@ function parseMcpBody(raw: string, ct?: string): Record<string, unknown> | null 
   };
   for (const line of (raw || '').split(/\r?\n/)) {
     if (line.startsWith('data:')) {
-      const d = line.slice(5).trimStart();
+      const d = line.slice(5).trim();
+      if (d === '[DONE]') { flush(); continue; }
       buf.push(d);
       if (buf.length === 1 && d.endsWith('}')) {
         const p = parseJsonObjectSafe(d);
@@ -570,46 +571,51 @@ async function reqMcp(
   opts: { timeoutMs?: number; signal?: AbortSignal; allowFailover?: boolean; recordTimeoutAsNodeFailure?: boolean } = {}
 ): Promise<McpOut> {
   const res = await reqPub(c, acct, PUBLIC_MCP_PATH, {
+    ...opts,
     method: 'POST',
     body: JSON.stringify({ jsonrpc: '2.0', id: crypto.randomUUID(), method: 'tools/call', params: { name, arguments: args } }),
     timeoutMs: opts.timeoutMs ?? MCP_CTRL_MS,
     retries: 0,
-    ...opts,
     headers: { Accept: 'application/json, text/event-stream' },
   });
   const st = res.status;
-  if (!res.ok) return { ok: false, u: st === 404 || st === 405 || st === 501, st, ra: res.retryAfterMs, raw: res.text, msg: scrubSecretsFromText(res.text.slice(0, 320) || `HTTP ${st}`) };
+  const fail = (u: boolean, msg: string, raw = res.text): McpOut => ({ ok: false, u, st, ra: res.retryAfterMs, raw, msg });
+  if (!res.ok) return fail(st === 404 || st === 405 || st === 501, scrubSecretsFromText(res.text.slice(0, 320) || `HTTP ${st}`));
   const rpc = parseMcpBody(res.text, res.contentType);
-  if (!rpc) return { ok: false, u: true, st, raw: res.text, msg: 'Invalid MCP response' };
+  if (!rpc) return fail(false, 'MCP invalid');
   if (rpc.error) {
     const e = isObj(rpc.error) ? rpc.error : null;
     const msg = e ? `${e.code ?? ''} ${typeof e.message === 'string' ? e.message : ''} ${e.data ? JSON.stringify(e.data) : ''}`.trim() : String(rpc.error);
-    return { ok: false, u: e?.code === -32601 || MCP_UNAVAILABLE_RE.test(msg), st, raw: JSON.stringify(rpc.error), msg: scrubSecretsFromText(msg || 'MCP RPC error') };
+    return fail(e?.code === -32601 || MCP_UNAVAILABLE_RE.test(msg), scrubSecretsFromText(msg || 'MCP error'), JSON.stringify(rpc.error));
   }
   const r = isObj(rpc.result) ? rpc.result : null;
-  if (!r) return { ok: false, u: true, st, raw: res.text, msg: 'Empty MCP result' };
+  if (!r) return fail(false, 'MCP empty');
   const txt = (Array.isArray(r.content) ? r.content : [])
     .map((x) => (isObj(x) && x.type === 'text' && typeof x.text === 'string' ? x.text : ''))
     .filter(Boolean)
     .join('\n')
     .trim();
   if (r.isError === true) {
-    const m = txt || 'MCP tool error';
-    return { ok: false, u: MCP_UNAVAILABLE_RE.test(m), st, raw: m, msg: scrubSecretsFromText(m) };
+    const m = txt || 'MCP error';
+    return fail(MCP_UNAVAILABLE_RE.test(m), scrubSecretsFromText(m), m);
   }
   const sc = isObj(r.structuredContent) ? r.structuredContent : null;
   return { ok: true, d: (sc && Object.keys(sc).length > 0 ? sc : (txt && parseJsonObjectSafe(txt)) || sc) ?? {}, st };
 }
 
-function classifyMcpErr(st: number, msg: string, raw: string): { code: AssignErrorCode; message: string } {
+function mcpFail(res: Extract<McpOut, { ok: false }>, pHash: () => string): AssignFailure {
+  const { st, msg, raw, ra } = res;
   const all = `${msg} ${raw}`;
-  if (AUTH_RE.test(all)) return { code: 'AUTH_ERROR', message: M_AUTH401 };
-  const hit = classifyErr(st, parseRpc(rpcFromText(raw), all), raw);
-  if (hit.code === 'ERROR') {
-    if (MCP_RATE_RE.test(all)) return { code: 'RATE_LIMITED', message: `限流 (${st === 200 ? 429 : st || 429})` };
-    if (MCP_NO_CAP_RE.test(all)) return { code: 'NO_CAPACITY', message: M_NO_CAP };
+  const b = { ok: false as const, status: st, retryAfterMs: ra };
+  if (st === 401 || AUTH_RE.test(all) || /UNAUTHENTICATED|servicelogin/i.test(all) || hasHost(raw, 'accounts.google.com')) return { ...b, code: 'AUTH_ERROR', message: M_AUTH401 };
+  if (!DENY_RE.test(all) && !QUOTA_RE.test(all) && st !== 412 && (MCP_RATE_RE.test(all) || /sorry/i.test(raw))) return { ...b, code: 'RATE_LIMITED', message: `限流 (${st === 200 ? 429 : st || 429})` };
+  const isTm = st === 502 || st === 503 || st === 504 || TIMEOUT_RE.test(msg) || MCP_DEADLINE_RE.test(msg);
+  const hit = classifyErr(st, parseRpc(rpcFromText(raw), all), raw, isTm);
+  if (hit.code === 'ERROR' || (isTm && hit.code === 'NO_CAPACITY' && !CAP_RE.test(all) && !MCP_NO_CAP_RE.test(all))) {
+    if (MCP_NO_CAP_RE.test(all)) return { ...b, code: 'NO_CAPACITY', message: M_NO_CAP };
+    if (isTm) return { ...b, status: st || 504, code: 'UPSTREAM_TIMEOUT', message: scrubSecretsFromText(msg || 'MCP timeout'), ambiguousPost: true, pendingNotebookHash: pHash() };
   }
-  return hit;
+  return { ...b, ...hit };
 }
 
 function assignCatchErr(err: unknown, started: boolean, pHash: () => string, aborted?: boolean, onAbort?: () => void): AssignFailure {
@@ -627,14 +633,14 @@ function assignCatchErr(err: unknown, started: boolean, pHash: () => string, abo
   return { ok: false, code: 'NETWORK_ERROR', status: 0, message: msg, ambiguousPost: started, ...(started ? { pendingNotebookHash: pHash() } : {}) };
 }
 
-async function fillMcpEp(c: ClientCfg, acct: string, rt: PubRt): Promise<PubRt> {
+async function fillMcpEp(c: ClientCfg, acct: string, rt: PubRt, signal?: AbortSignal): Promise<PubRt> {
   const conn = rt.connectionInfo ?? rt.connection_info;
   const u = typeof conn?.url === 'string' ? conn.url.trim() : '';
   if (!conn || (typeof conn.endpoint === 'string' && conn.endpoint.trim()) || !u || parseEndpointFromProxyUrl(u)) return rt;
   try {
-    const list = (await reqWebJson<{ assignments?: Array<{ endpoint?: string; runtimeProxyInfo?: { url?: string } }> }>(c, acct, `${TUN_ENDPOINT}/assignments`)).assignments || [];
+    const list = (await reqWebJson<{ assignments?: Array<{ endpoint?: string; runtimeProxyInfo?: { url?: string } }> }>(c, acct, `${TUN_ENDPOINT}/assignments`, { signal })).assignments || [];
     const nu = u.replace(SLASH_RE, '');
-    const ep = list.find((x) => x?.endpoint?.trim() && x.runtimeProxyInfo?.url?.trim().replace(SLASH_RE, '') === nu)?.endpoint?.trim() || (list.length === 1 ? list[0]?.endpoint?.trim() : '');
+    const ep = list.find((x) => x?.endpoint?.trim() && x.runtimeProxyInfo?.url?.trim().replace(SLASH_RE, '') === nu)?.endpoint?.trim();
     if (ep) return { ...rt, connectionInfo: { ...conn, endpoint: ep } };
   } catch {}
   return rt;
@@ -655,20 +661,11 @@ async function assignViaMcp(
     if (reaped) return;
     reaped = true;
     const del = async (rn: string) => {
-      if ((await reqMcp(c, acct, 'delete_runtime', { name: rn, allowMissing: true }).catch(() => null))?.ok) return;
-      await deleteByRn(c, acct, rn);
+      if (!(await reqMcp(c, acct, 'delete_runtime', { name: rn, allowMissing: true }).catch(() => null))?.ok) await deleteByRn(c, acct, rn);
     };
     const p = (async () => {
-      let rn = normRn(knownRn) || '';
-      if (!rn && callP) {
-        const out = await callP.catch(() => null);
-        if (out?.ok) rn = normRn(unwrapRt(out.d).name) || '';
-      }
-      if (!rn) return;
-      await del(rn).catch(async () => {
-        await sleepAbortable(c.local ? 25 : 1_000);
-        await del(rn).catch(() => {});
-      });
+      const rn = normRn(knownRn) || (callP ? await callP.then((o) => (o.ok ? normRn(unwrapRt(o.d).name) : ''), () => '') : '');
+      if (rn) await del(rn).catch(async () => { await sleepAbortable(c.local ? 25 : 1_000); await del(rn).catch(() => {}); });
     })().catch(() => {}).finally(() => { c.reapers.delete(p); });
     c.reapers.add(p);
   };
@@ -688,10 +685,7 @@ async function assignViaMcp(
         if (!c.local) c.mcpOff.set(acct, Date.now() + MCP_UNAVAIL_TTL_MS);
         return res.msg;
       }
-      if (res.st === 502 || res.st === 503 || res.st === 504 || TIMEOUT_RE.test(res.msg) || MCP_DEADLINE_RE.test(res.msg)) {
-        return { ok: false, code: 'UPSTREAM_TIMEOUT', status: res.st || 504, retryAfterMs: res.ra, message: scrubSecretsFromText(res.msg || 'MCP timeout'), ambiguousPost: true, pendingNotebookHash: pHash() };
-      }
-      return { ok: false, status: res.st, retryAfterMs: res.ra, ...classifyMcpErr(res.st, res.msg, res.raw) };
+      return mcpFail(res, pHash);
     }
     c.mcpOff.delete(acct);
     const rawRt = unwrapRt(res.d);
@@ -700,7 +694,12 @@ async function assignViaMcp(
       if (finalRn) reap(undefined, finalRn);
       return CANCELLED_ASSIGN;
     }
-    return toSuccess(c, acct, await fillMcpEp(c, acct, rawRt), { rn: finalRn, acc: opts.accelerator, shape }, 'mcp') ?? { ok: false, code: 'NO_CAPACITY', status: 200, message: M_NO_CAP };
+    const filled = await fillMcpEp(c, acct, rawRt, opts.signal);
+    if (opts.signal?.aborted) {
+      if (finalRn) reap(undefined, finalRn);
+      return CANCELLED_ASSIGN;
+    }
+    return toSuccess(c, acct, filled, { rn: finalRn, acc: opts.accelerator, shape }, 'mcp') ?? { ok: false, code: 'NO_CAPACITY', status: 200, message: M_NO_CAP };
   } catch (err) {
     return assignCatchErr(err, Boolean(callP), pHash, opts.signal?.aborted, () => reap(callP));
   }
@@ -764,10 +763,10 @@ async function reqWebJson<T>(
   c: ClientCfg,
   acct: string,
   path: string,
-  opts: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number } = {}
+  opts: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number; signal?: AbortSignal } = {}
 ): Promise<T> {
   const method = (opts.method ?? 'GET').toUpperCase();
-  const res = await reqWeb(c, acct, path, { method, headers: opts.headers, body: opts.body, timeoutMs: opts.timeoutMs ?? 12_000, retries: method === 'GET' ? 2 : 0 });
+  const res = await reqWeb(c, acct, path, { method, headers: opts.headers, body: opts.body, timeoutMs: opts.timeoutMs ?? 12_000, retries: method === 'GET' ? 2 : 0, signal: opts.signal });
   if (!res.ok) throw new Error(scrubSecretsFromText(`Colab API ${method} ${path} (${res.status}): ${res.text.slice(0, 180)}`));
   const s = stripXssi(res.text).trim();
   return (s ? JSON.parse(s) : {}) as T;
@@ -947,6 +946,10 @@ export class ColabApiClient {
       specsCache: new Map(),
       subCache: new Map(),
     };
+  }
+
+  clearMcpCooldown(): void {
+    this.c.mcpOff.clear();
   }
 
   ensureQuotaProject(accountId: string, options?: EnsureQuotaProjectOptions): Promise<string> {

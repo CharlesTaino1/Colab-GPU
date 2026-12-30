@@ -49,7 +49,7 @@ export interface RaceAccountDiagnostic {
   accountLabel: string;
   attempts: number;
   fastRejects: number;
-  retiredReason?: 'rate_limited_412' | 'denylisted' | 'soft_risk' | 'not_entitled' | 'auth_error';
+  retiredReason?: 'rate_limited_412' | 'denylisted' | 'soft_risk' | 'not_entitled' | 'auth_error' | 'mcp_unavailable';
 }
 
 export interface RaceJobSnapshot {
@@ -2106,6 +2106,7 @@ export class RaceManager {
     const softRiskAccounts = new Set<string>();
     const notEntitledAccounts = new Set<string>();
     const authErrorAccounts = new Set<string>();
+    const mcpUnavailableAccounts = new Set<string>();
     const disabledLanes = new Set<string>();
     const laneCooldownUntil = new Map<string, number>();
     const lane429Streak = new Map<string, number>();
@@ -2132,6 +2133,28 @@ export class RaceManager {
     let lastNotifiedWonCount = 0;
     let notifyTimer: ReturnType<typeof setTimeout> | null = null;
     let notifyInFlight: Promise<void> = Promise.resolve();
+
+    const MSG_ALL_DENY = '可用账号均触发 Colab 风控/黑名单拦截 (DENYLISTED)，已自动熔断冷却，请检查网页端状态后再试';
+    const MSG_ALL_SOFT_RISK = '可用账号均连续触发高频快速无卡（疑似 Colab 软风控），已自动熔断冷却，建议稍后再试';
+    const MSG_ALL_NOT_ENTITLED = `可用账号均无权使用该卡型 (${selection.label})`;
+    const retireAccount = (
+      accountId: string,
+      stat: RaceAccountDiagnostic,
+      set: Set<string>,
+      reason: RaceAccountDiagnostic['retiredReason']
+    ) => {
+      set.add(accountId);
+      retiredAccounts.add(accountId);
+      stat.retiredReason = reason;
+      updateActiveAccountCount();
+    };
+    const netRetryDelayMs = (mult: number) => {
+      const [netMin, netMax] = this.networkErrorDelayRangeMs;
+      return this.jittered(
+        Math.min(8000, Math.round(netMin * Math.max(1, mult))),
+        Math.min(12000, Math.round(netMax * Math.max(1, mult)))
+      );
+    };
 
     const formatCardDesc = (c: WonCardSummary): string =>
       `${c.accelerator}${c.vramGb ? ` ${c.vramGb}G` : ''}`;
@@ -2364,23 +2387,17 @@ export class RaceManager {
 
           if (result.code === 'DENYLISTED') {
             this.rateLimited412Until.set(accountId, this.nowFn() + this.denylistCooldownMs);
-            denylistedAccounts.add(accountId);
-            retiredAccounts.add(accountId);
-            accountStat.retiredReason = 'denylisted';
-            updateActiveAccountCount();
+            retireAccount(accountId, accountStat, denylistedAccounts, 'denylisted');
             job.snapshot.statusMessage =
               accounts.length - retiredAccounts.size > 0
                 ? `${acct.meta.label} 触发 Colab 风控/黑名单拦截 (DENYLISTED)，已熔断冷却并跳过，其余账号继续…`
-                : '可用账号均触发 Colab 风控/黑名单拦截 (DENYLISTED)，已自动熔断冷却，请检查网页端状态后再试';
+                : MSG_ALL_DENY;
             break;
           }
 
           if (result.code === 'TOO_MANY_ASSIGNMENTS') {
             this.rateLimited412Until.set(accountId, this.nowFn() + this.rateLimited412TtlMs);
-            rateLimited412Accounts.add(accountId);
-            retiredAccounts.add(accountId);
-            accountStat.retiredReason = 'rate_limited_412';
-            updateActiveAccountCount();
+            retireAccount(accountId, accountStat, rateLimited412Accounts, 'rate_limited_412');
             job.snapshot.statusMessage =
               accounts.length - retiredAccounts.size > 0
                 ? `${acct.meta.label} 达到 412 配额限流/并发上限，已自动切换其余账号…`
@@ -2389,10 +2406,7 @@ export class RaceManager {
           }
 
           if (result.code === 'AUTH_ERROR') {
-            authErrorAccounts.add(accountId);
-            retiredAccounts.add(accountId);
-            accountStat.retiredReason = 'auth_error';
-            updateActiveAccountCount();
+            retireAccount(accountId, accountStat, authErrorAccounts, 'auth_error');
             job.snapshot.statusMessage = `${acct.meta.label} 授权失效，已跳过并继续其余账号…`;
             break;
           }
@@ -2403,15 +2417,12 @@ export class RaceManager {
               (s) => acct.allowedSpecs.has(s.id) && !disabledLanes.has(`${accountId}:${s.id}`)
             );
             if (remainingSpecs.length === 0) {
-              notEntitledAccounts.add(accountId);
-              retiredAccounts.add(accountId);
-              accountStat.retiredReason = 'not_entitled';
-              updateActiveAccountCount();
+              retireAccount(accountId, accountStat, notEntitledAccounts, 'not_entitled');
               if (!signal.aborted) {
                 job.snapshot.statusMessage =
                   accounts.length - retiredAccounts.size > 0
                     ? `${acct.meta.label} 无权使用该卡型，已自动切换其余账号…`
-                    : `可用账号均无权使用该卡型 (${selection.label})`;
+                    : MSG_ALL_NOT_ENTITLED;
               }
             }
             break;
@@ -2459,36 +2470,36 @@ export class RaceManager {
 
           if (result.code === 'UPSTREAM_TIMEOUT') {
             upstreamTimeoutCount += 1;
-            const [netMin, netMax] = this.networkErrorDelayRangeMs;
-            const retryDelay = this.jittered(
-              Math.min(8000, Math.round(netMin * Math.max(1, pacer.paceMultiplier))),
-              Math.min(12000, Math.round(netMax * Math.max(1, pacer.paceMultiplier)))
-            );
             if (!signal.aborted) {
               job.snapshot.statusMessage =
                 acct.activeCount > 0
                   ? `${acct.meta.label} 代理已连通，但分配请求上游超时（该账号当前已有在用卡，可能触发并发/配额限制）`
                   : '代理已连通，但 Google 分配请求响应超时，已自动重试…';
             }
-            await this.sleepFn(retryDelay, signal);
+            await this.sleepFn(netRetryDelayMs(pacer.paceMultiplier), signal);
             continue;
           }
 
           if (result.code === 'NETWORK_ERROR') {
             networkErrorCount += 1;
-            const [netMin, netMax] = this.networkErrorDelayRangeMs;
-            const netDelay = this.jittered(
-              Math.min(8000, Math.round(netMin * Math.max(1, pacer.paceMultiplier))),
-              Math.min(12000, Math.round(netMax * Math.max(1, pacer.paceMultiplier)))
-            );
             if (!signal.aborted) {
               job.snapshot.statusMessage = '检测到代理或网络异常，已自动退避重试…';
             }
-            await this.sleepFn(netDelay, signal);
+            await this.sleepFn(netRetryDelayMs(pacer.paceMultiplier), signal);
             continue;
           }
 
           if (result.code === 'ERROR') {
+            if (result.status === 501) {
+              retireAccount(accountId, accountStat, mcpUnavailableAccounts, 'mcp_unavailable');
+              if (!signal.aborted) {
+                job.snapshot.statusMessage = result.message || '官方 MCP 不可用';
+              }
+              break;
+            }
+            if (!signal.aborted && result.message) {
+              job.snapshot.statusMessage = result.message;
+            }
             const [minDelay, maxDelay] = this.noCapacityDelayRangeMs;
             const errDelay = this.jittered(
               Math.round(minDelay * Math.max(1, pacer.paceMultiplier)),
@@ -2518,16 +2529,13 @@ export class RaceManager {
             ) {
               softRiskBackoffCount += 1;
               softRiskAccounts.add(accountId);
-              softRiskRetiredAccounts.add(accountId);
-              retiredAccounts.add(accountId);
-              accountStat.retiredReason = 'soft_risk';
+              retireAccount(accountId, accountStat, softRiskRetiredAccounts, 'soft_risk');
               this.rateLimited412Until.set(accountId, this.nowFn() + this.softRiskCooldownMs);
-              updateActiveAccountCount();
               if (!signal.aborted && job.snapshot.wonCount === 0) {
                 job.snapshot.statusMessage =
                   accounts.length - retiredAccounts.size > 0
                     ? `${acct.meta.label} 连续快速无卡（疑似 Colab 软风控），已熔断冷却并跳过，其余账号继续…`
-                    : '可用账号均连续触发高频快速无卡（疑似 Colab 软风控），已自动熔断冷却，建议稍后再试';
+                    : MSG_ALL_SOFT_RISK;
               }
               break;
             }
@@ -2989,19 +2997,16 @@ export class RaceManager {
       }
     }
 
+    const joinLabels = (ids: Iterable<string>) =>
+      Array.from(ids).map((id) => accountLabelById.get(id) ?? id).join('、');
+
     const buildExhaustedReason = (): string => {
       const parts: string[] = [];
       if (denylistedAccounts.size > 0) {
-        const labels = Array.from(denylistedAccounts)
-          .map((id) => accountLabelById.get(id) ?? id)
-          .join('、');
-        parts.push(`${denylistedAccounts.size} 个账号触发 Colab 风控/黑名单拦截 (${labels})`);
+        parts.push(`${denylistedAccounts.size} 个账号触发 Colab 风控/黑名单拦截 (${joinLabels(denylistedAccounts)})`);
       }
       if (softRiskRetiredAccounts.size > 0) {
-        const labels = Array.from(softRiskRetiredAccounts)
-          .map((id) => accountLabelById.get(id) ?? id)
-          .join('、');
-        parts.push(`${softRiskRetiredAccounts.size} 个账号持续快速无卡触发疑似软风控已熔断冷却 (${labels})`);
+        parts.push(`${softRiskRetiredAccounts.size} 个账号持续快速无卡触发疑似软风控已熔断冷却 (${joinLabels(softRiskRetiredAccounts)})`);
       }
       if (rateLimited412Accounts.size > 0) {
         parts.push(`${rateLimited412Accounts.size} 个账号达到 412 配额限流`);
@@ -3012,25 +3017,19 @@ export class RaceManager {
       if (authErrorAccounts.size > 0) {
         parts.push(`${authErrorAccounts.size} 个账号授权失效`);
       }
+      if (mcpUnavailableAccounts.size > 0) {
+        parts.push(`${mcpUnavailableAccounts.size} 个账号官方 MCP 不可用`);
+      }
       if (parts.length === 0 && networkErrorCount > 0) {
         return '网络异常导致抢卡中止，请检查代理连接';
       }
       if (parts.length === 1) {
-        if (denylistedAccounts.size === accounts.length) {
-          return '可用账号均触发 Colab 风控/黑名单拦截 (DENYLISTED)，已自动熔断冷却，请检查网页端状态后再试';
-        }
-        if (softRiskRetiredAccounts.size === accounts.length) {
-          return '可用账号均连续触发高频快速无卡（疑似 Colab 软风控），已自动熔断冷却，建议稍后再试';
-        }
-        if (rateLimited412Accounts.size === accounts.length) {
-          return '可用账号均达到 412 配额限流/并发上限';
-        }
-        if (notEntitledAccounts.size === accounts.length) {
-          return `可用账号均无权使用该卡型 (${selection.label})`;
-        }
-        if (authErrorAccounts.size === accounts.length) {
-          return '可用账号均授权失效，请重新登录';
-        }
+        if (denylistedAccounts.size === accounts.length) return MSG_ALL_DENY;
+        if (softRiskRetiredAccounts.size === accounts.length) return MSG_ALL_SOFT_RISK;
+        if (rateLimited412Accounts.size === accounts.length) return '可用账号均达到 412 配额限流/并发上限';
+        if (notEntitledAccounts.size === accounts.length) return MSG_ALL_NOT_ENTITLED;
+        if (authErrorAccounts.size === accounts.length) return '可用账号均授权失效，请重新登录';
+        if (mcpUnavailableAccounts.size === accounts.length) return '官方 MCP 不可用，请切换「官方 MCP 优先」或「仅 v1beta API」';
       }
       if (parts.length > 0) {
         return networkErrorCount > 0
@@ -3080,12 +3079,9 @@ export class RaceManager {
         softRiskRetiredAccounts.size > 0 ||
         denylistedAccounts.size > 0
       ) {
-        const flaggedLabels = Array.from(
-          new Set([...denylistedAccounts, ...softRiskRetiredAccounts, ...softRiskAccounts])
-        ).map((id) => accountLabelById.get(id) ?? id);
-        const labelPart = flaggedLabels.length > 0 ? `（异常账号：${flaggedLabels.join('、')}）` : '';
+        const labelPart = joinLabels(new Set([...denylistedAccounts, ...softRiskRetiredAccounts, ...softRiskAccounts]));
         job.snapshot.statusMessage =
-          `等待超时暂未有卡${labelPart}（期间检测到高频快速无卡/疑似 Colab 软风控，已自动降速退避或熔断冷却，建议冷却几分钟后再试）`;
+          `等待超时暂未有卡${labelPart ? `（异常账号：${labelPart}）` : ''}（期间检测到高频快速无卡/疑似 Colab 软风控，已自动降速退避或熔断冷却，建议冷却几分钟后再试）`;
       } else {
         job.snapshot.statusMessage = '等待超时暂未有卡，请稍后再试';
       }

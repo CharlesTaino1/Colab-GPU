@@ -212,7 +212,9 @@ export function registerAppOnlyTools(
         persistentKeepAlive: config.persistentKeepAlive,
         kernelKeepAlive: config.kernelKeepAlive,
       });
-      if (hasProxyRoutingChanged(prev, config)) cache?.invalidateAll();
+      const proxyChanged = hasProxyRoutingChanged(prev, config);
+      if (proxyChanged) cache?.invalidateAll();
+      if (proxyChanged || prev.assignTransport !== config.assignTransport) api.clearMcpCooldown?.();
       return ok('Config saved.', { config, proxyPoolStatus: globalProxyPool.getSnapshot(config) });
     }
   );
